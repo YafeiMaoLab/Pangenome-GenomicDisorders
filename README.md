@@ -10,12 +10,12 @@ Computational workflows for graph-based repeat annotation, bubble annotation, an
 
 | Module | Description |
 |---|---|
-| [Graph preparation](./01_pangenome_annotation/graph_preparation/) | Preprocessing of pangenome graphs. |
-| [Repeat annotation](./01_pangenome_annotation/repeat_annotation/) | Annotation of transposable elements (TEs), tandem repeats (TRs), and segmental duplications (SDs). |
-| [Bubble annotation](./01_pangenome_annotation/bubble_annotation/) | Identification and classification of simple and structurally complex bubbles. |
-| [Haplotype decomposition](./01_pangenome_annotation/haplotype_decomposition/) | Identification of homologous blocks and reconstruction of structural haplotypes. |
-| [Benchmarking](./01_pangenome_annotation/benchmarking/) | Evaluation of annotation accuracy, cross-graph concordance, and robustness to reference choice. |
-| [Genic CNV analysis](./01_pangenome_annotation/genic_cnv_analysis/) | Identification of common genic CNVs and structural haplotype analysis at the *APOBEC3* locus. |
+| [Graph preparation](./01-pangenome_annotation/graph_preparation/) | Preprocessing of pangenome graphs. |
+| [Repeat annotation](./01-pangenome_annotation/repeat_annotation/) | Annotation of transposable elements (TEs), tandem repeats (TRs), and segmental duplications (SDs). |
+| [Bubble annotation](./01-pangenome_annotation/bubble_annotation/) | Identification and classification of simple and structurally complex bubbles. |
+| [Haplotype decomposition](./01-pangenome_annotation/haplotype_decomposition/) | Identification of homologous blocks and reconstruction of structural haplotypes. |
+| [Benchmarking](./01-pangenome_annotation/benchmarking/) | Evaluation of annotation accuracy, cross-graph concordance, and robustness to reference choice. |
+| [Genic CNV analysis](./01-pangenome_annotation/genic_cnv_analysis/) | Identification of common genic CNVs and structural haplotype analysis at the *APOBEC3* locus. |
 
 ## 2. Genomic Disorder Analyses
 
@@ -23,10 +23,10 @@ Analyses of the genomic architecture, structural diversity, evolutionary history
 
 | Module | Description |
 |---|---|
-| [Genomic disorder loci](./02_genomic_disorder_analyses/genomic_disorder_loci/) | Curation of genomic disorder loci and breakpoint enrichment analyses. |
-| [Human-specific expansions](./02_genomic_disorder_analyses/human_specific_expansions/) | Identification of human-specific sequence expansions at genomic disorder loci. |
-| [Structural haplotype diversity](./02_genomic_disorder_analyses/structural_haplotype_diversity/) | Assessment of breakpoint structural diversity at loci with human-specific expansions. |
-| [Representative loci](./02_genomic_disorder_analyses/representative_loci/) | Analyses of representative loci (2q13, 22q11.2, and 3q29) and patient genome assembly. |
+| [Genomic disorder loci](./02-genomic_disorder_analyses/genomic_disorder_loci/) | Curation of genomic disorder loci and breakpoint enrichment analyses. |
+| [Human-specific expansions](./02-genomic_disorder_analyses/human_specific_expansions/) | Identification of human-specific sequence expansions at genomic disorder loci. |
+| [Structural haplotype diversity](./02-genomic_disorder_analyses/structural_haplotype_diversity/) | Assessment of breakpoint structural diversity at loci with human-specific expansions. |
+| [Representative loci](./02-genomic_disorder_analyses/representative_loci/) | Analyses of representative loci (2q13, 22q11.2, and 3q29) and patient genome assembly. |
 
 ## Data Availability
 

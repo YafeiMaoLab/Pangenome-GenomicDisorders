@@ -1,0 +1,8 @@
+* text=auto
+/pggb-decom text eol=lf
+*.py text eol=lf
+*.gfa text eol=lf
+*.tsv text eol=lf
+*.csv text eol=lf
+*.png binary
+*.pdf binary

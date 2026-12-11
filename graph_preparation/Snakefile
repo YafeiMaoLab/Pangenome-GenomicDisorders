@@ -1,0 +1,178 @@
+"""Standalone graph preprocessing for SD, TE, TR and BUBBLE."""
+import json
+import sys
+from pathlib import Path
+
+PACKAGE = Path(workflow.basedir).resolve()
+SCRIPTS = PACKAGE / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+from configuration import load_config, source_files, write_raw_spec
+from sd_vcf import write_vcf
+
+if not workflow.configfiles:
+    raise ValueError("Supply a raw input configuration with --configfile")
+CFG = load_config(config, Path(workflow.configfiles[-1]).resolve().parent, PACKAGE)
+if CFG["input_mode"] != "raw":
+    raise ValueError("Shared preprocessing expects input_mode: raw")
+OUT = CFG["output_dir"]
+CHROMS = [row["chrom"] for row in CFG["chromosomes"]]
+PYTHON_BIN = CFG["execution"]["python"]
+PRE = OUT + "/preprocess/01_preproc"
+SAMPLE_KEYS = {row["sample"]: row["w_name"] for row in CFG["samples"]}
+ANCHOR_BEDS = OUT + "/anchor_by_sample/{sample}/{chr}.bed"
+DUP_BEDS = OUT + "/dup/{sample}.all_dup_regions.tsv"
+
+rule all:
+    default_target: True
+    input: OUT + "/graph_preprocess.json"
+
+rule bubble_inputs:
+    input: OUT + "/graph_preprocess.json",
+           expand(PRE + "/spli_vcf/{chr}/{chr}.vcf", chr=CHROMS)
+
+include: "rules/coordinates.smk"
+
+rule shared_node_db:
+    input:
+        gfa=CFG["raw_inputs"]["graph_gfa"],
+        code=str(SCRIPTS / "graph_resources.py")
+    output: directory(PRE + "/seg_db")
+    shell: "{PYTHON_BIN:q} {input.code:q} {input.gfa:q} {output:q}"
+
+rule shared_legacy_paths:
+    input:
+        refs=expand(PRE + "/spli_reg/{chr}.posCHM.txt", chr=CHROMS),
+        allpos=PRE + "/conti_path/allsampos.tes",
+        pairs=[f"{PRE}/conti_path/{row['sample']}.pairs.tsv" for row in CFG["samples"]]
+    output:
+        chrom=PRE + "/chr_pair.lis.END",
+        allpos=PRE + "/conti_path/allsampos",
+        pairs=[f"{PRE}/conti_path/{row['w_name']}_REFcor.list" for row in CFG["samples"]]
+    run:
+        from shutil import copyfile
+        ref = CFG["reference"]
+        Path(output.chrom).write_text("".join(
+            f"{chrom}\t{ref['name']}#{ref['haplotype']}#{chrom}\n" for chrom in CHROMS
+        ))
+        copyfile(input.allpos, output.allpos)
+        for source, dest in zip(input.pairs, output.pairs):
+            copyfile(source, dest)
+
+rule shared_anchors:
+    input:
+        db=rules.shared_node_db.output,
+        ref=PRE + "/spli_reg/{chr}.posCHM.txt",
+        names=PRE + "/cor_name.bed",
+        walks=lambda w: [f"{PRE}/Wpath/{row['sample']}/{row['w_name']}_{w.chr}.W"
+                         for row in CFG["samples"]],
+        code=str(SCRIPTS / "graph_anchor.py")
+    output: directory(OUT + "/graph_anchor/{chr}")
+    log: OUT + "/logs/graph_anchor/{chr}.log"
+    threads: workflow.cores
+    run:
+        import os
+        import subprocess
+        Path(output[0]).mkdir(parents=True, exist_ok=True)
+        Path(log[0]).parent.mkdir(parents=True, exist_ok=True)
+        with open(log[0], "w") as stream:
+            subprocess.run([PYTHON_BIN, input.code, "--w", PRE + "/", "--CHR", wildcards.chr],
+                           cwd=output[0], env={**os.environ, "TE_ANCHOR_THREADS": str(threads)},
+                           stdout=stream, stderr=subprocess.STDOUT, check=True)
+        if not any(Path(output[0]).glob("*.bed")):
+            raise ValueError(f"No graph anchors produced for {wildcards.chr}")
+
+rule collect_sample_anchors:
+    input: OUT + "/graph_anchor/{chr}"
+    output: ANCHOR_BEDS
+    run:
+        from shutil import copyfileobj
+        with open(output[0], "wb") as dest:
+            for path in sorted(Path(input[0]).glob(SAMPLE_KEYS[wildcards.sample] + "_*.bed")):
+                with path.open("rb") as source:
+                    copyfileobj(source, dest)
+
+rule find_dup_candidates:
+    input:
+        anchors=lambda w: expand(ANCHOR_BEDS, sample=w.sample, chr=CHROMS),
+        detector=str(SCRIPTS / "find_dup.py")
+    output: DUP_BEDS
+    log: OUT + "/logs/dup/{sample}.log"
+    run:
+        import os
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            for chrom, source in zip(CHROMS, input.anchors):
+                os.symlink(source, str(Path(tmp) / (chrom + ".bed")))
+            Path(log[0]).parent.mkdir(parents=True, exist_ok=True)
+            with open(log[0], "w") as stream:
+                subprocess.run([PYTHON_BIN, input.detector, wildcards.sample, tmp],
+                               stdout=stream, stderr=subprocess.STDOUT, check=True)
+            shutil.move(str(Path(tmp) / Path(output[0]).name), output[0])
+
+include: "rules/pairwise.smk"
+
+rule shared_manifest:
+    input:
+        coords=[PRE + "/cor_window.bed", PRE + "/reg.json", PRE + "/reg.posCHM.txt",
+                PRE + "/reg.posCHM.csv", PRE + "/reference.lengths.tsv", PRE + "/cor_name.bed",
+                PRE + "/conti_path/allsampos.tes", PRE + "/conti_path/al.can.pos",
+                PRE + "/conti_path/al.can.pos.ori"],
+        reference=expand(PRE + "/spli_reg/{chr}.posCHM.txt", chr=CHROMS),
+        names=rules.shared_legacy_paths.output,
+        alignments=[f"{PRE}/conti_path/{key}_REFcor.pos" for key in SAMPLE_KEYS.values()],
+        walks=[f"{PRE}/Wpath/{sample}/{key}_{chrom}.W"
+               for sample,key in SAMPLE_KEYS.items() for chrom in CHROMS],
+        database=rules.shared_node_db.output,
+        anchors=expand(OUT + "/graph_anchor/{chr}", chr=CHROMS),
+        sample_anchors=expand(ANCHOR_BEDS, sample=SAMPLE_KEYS, chr=CHROMS),
+        dup=expand(DUP_BEDS, sample=SAMPLE_KEYS),
+        pairwise=rules.complete_pairwise.output
+    output: OUT + "/graph_preprocess.json"
+    run:
+        beds = []
+        for sample, key in SAMPLE_KEYS.items():
+            for chrom in CHROMS:
+                bed = Path(ANCHOR_BEDS.format(sample=sample, chr=chrom))
+                walk = Path(PRE) / "Wpath" / sample / f"{key}_{chrom}.W"
+                empty = bed.stat().st_size == 0
+                if empty and walk.stat().st_size:
+                    raise ValueError(f"Nonempty walk without anchors: {sample}/{chrom}")
+                beds.append(dict(sample=sample, sample_key=key, chrom=chrom, bed=str(bed), empty=empty))
+        if all(entry["empty"] for entry in beds):
+            raise ValueError("All sample anchors are empty")
+        report = dict(coordinate_root=PRE, node_database=str(input.database[0]),
+                      anchor_root=OUT + "/graph_anchor", sample_beds=beds,
+                      raw_inputs=CFG["raw_inputs"], dup_candidates_dir=OUT + "/dup",
+                      candidate_regions=PRE + "/conti_path/al.can.pos",
+                      graph_regions=PRE + "/conti_path/al.can.pos.ori",
+                      pairwise_complete=str(input.pairwise[0]),
+                      pairwise_root=str(PAIR_OUT / "region_pairs_by_sample"))
+        Path(output[0]).write_text(json.dumps(report, indent=2) + "\n")
+
+rule te_inputs:
+    input: OUT + "/graph_preprocess.json"
+
+rule tr_inputs:
+    input: OUT + "/graph_preprocess.json"
+
+rule shared_sd_vcf:
+    threads: max(1, workflow.cores // min(2, max(1, len(CHROMS))))
+    input:
+        vcf=PRE + "/spli_vcf/{chr}/{chr}.vcf",
+        names=PRE + "/cor_name.bed",
+        code=str(SCRIPTS / "sd_vcf.py")
+    output:
+        geno=PRE + "/spli_vcf/{chr}/geno.vcf",
+        reg=PRE + "/spli_vcf/{chr}/reg.vcf",
+        coordinates=PRE + "/spli_vcf/{chr}/reg.vcfcor",
+        header=PRE + "/spli_vcf/{chr}/headern"
+    run:
+        write_vcf(input.vcf, wildcards.chr, input.names, output.geno, output.reg,
+                  output.coordinates, output.header, threads)
+
+rule sd_inputs:
+    input:
+        OUT + "/graph_preprocess.json",
+        expand(PRE + "/spli_vcf/{chr}/{file}", chr=CHROMS,
+               file=["geno.vcf", "reg.vcf", "reg.vcfcor", "headern"])

@@ -1,0 +1,265 @@
+"""Regional TR DAG using verified shared preprocessing and directional pairs."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import yaml
+
+HERE = Path(workflow.basedir).resolve()
+TR = HERE / "scripts"
+ENV = Path(sys.executable).resolve().parent
+sys.path.insert(0, str(TR))
+from matrix_inputs import matrix_inputs, rows, write
+
+OUT = str(Path(config["output"]).resolve())
+WORK = Path(OUT) / "work"
+CHROMS = config["chromosomes"]
+COHORT = config["cohort"]
+FLOW = {"work": str(WORK), "output": OUT, "panel": config.get("panel") or str(WORK / "input_panel.tsv"), "batch_size": config.get("batch_size", 5)}
+ADAPTER = WORK / "shared_preprocessing"
+PANEL = WORK / "panel_graph/panel.tsv"
+SAMPLES = WORK / "samples.tsv"
+L = {"output": str(WORK / "native"), "seed_cn_above": 1, "reference_cn_above": 1,
+     "reference_contigs": {c: "CHM13#0#" + c for c in CHROMS}}
+C = {k: config[k] for k in ("cohort", "chromosomes", "reference_fasta")}
+C["reference_mask"] = config.get("reference_mask") or str(WORK / "unmasked_reference.bed")
+C["sample_masks"] = config.get("sample_masks") or str(WORK / "unmasked_samples.json")
+C["output"] = str(WORK / "candidates")
+CFG = dict(native_ref=L, candidates=C, pipeline=FLOW, pairwise={}, pipeline_source=str(TR),
+           shared_preprocessing={"output": config["shared"]})
+SEEDS = Path(L["output"]) / "seeds"
+REF_MATRIX = Path(L["output"]) / "REF.CN"
+RECOUNT = WORK / "recount"
+MANIFEST = WORK / "recount.json"
+PAIRS = Path(config["pairwise"])
+KINDS = ["REF", "Other", "INS"]
+REF_CALLS = Path(L["output"]) / "calls"
+NATIVE_CANDIDATES = Path(L["output"]) / "candidates"
+OTHER = Path(C["output"]) / "Other"
+INS = Path(C["output"]) / "INS"
+PYTHON = str(ENV / "python")
+LEGACY = str(TR / "legacy") + "/"
+TRF = str(ENV / "trf") if C.get("trf", "trf") == "trf" else C["trf"]
+shell.prefix(f'export PATH="{ENV}:$PATH" NUMEXPR_NUM_THREADS=1; ')
+
+CFG["pairwise"]["anchors"] = str(ADAPTER / "graph_anchor")
+L.update(shared_index=str(ADAPTER / "index"), seeds=str(SEEDS / "{chrom}.tsv"))
+C.update(samples=str(SAMPLES), pair_root=str(PAIRS), bed_root=str(ADAPTER / "graph_anchor"),
+         reference_annotation=str(SEEDS / "reference_annotation.tsv"),
+         other_records=str(Path(L["output"]) / "candidates/{chrom}/other.tsv"),
+         ins_records=str(Path(L["output"]) / "candidates/{chrom}/ins.tsv"),
+         ins_prepared=str(Path(L["output"]) / "candidates/{chrom}"))
+
+wildcard_constraints:
+    chrom="|".join(CHROMS),
+    kind="REF|Other|INS",
+    batch="[A-Za-z0-9_.-]+"
+
+rule all:
+    input:
+        expand(OUT + "/{kind}.CN.tsv.gz", kind=KINDS),
+        expand(OUT + "/{kind}.removed.tsv", kind=KINDS)
+
+if not config.get("reference_mask"):
+    rule unmasked_reference:
+        output:
+            str(WORK / "unmasked_reference.bed")
+        run:
+            path = Path(output[0])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("")
+
+if not config.get("sample_masks"):
+    rule unmasked_samples:
+        input:
+            samples=config.get("panel") or str(Path(config["shared"]) / "preprocess/01_preproc/cor_name.bed"),
+            code=str(TR / "build_unmasked_samples.py")
+        output:
+            manifest=str(WORK / "unmasked_samples.json"),
+            bed=str(WORK / "unmasked_samples.bed")
+        params:
+            mode="panel" if config.get("panel") else "mapping"
+        shell:
+            "{PYTHON:q} {input.code:q} --{params.mode} {input.samples:q} "
+            "--cohort {COHORT:q} --output {output.manifest:q} --bed {output.bed:q}"
+
+if not config.get("panel"):
+    rule build_input_panel:
+        input:
+            mapping=str(Path(config["shared"]) / "preprocess/01_preproc/cor_name.bed"),
+            masks=C["sample_masks"], code=str(TR / "build_panel.py")
+        output:
+            panel=FLOW["panel"], masks=directory(str(WORK / "input_masks"))
+        params:
+            assemblies=config["assembly_fasta_dir"],
+            reference=config.get("reference_sample", "CHM13_0")
+        shell:
+            "{PYTHON:q} {input.code:q} --mapping {input.mapping:q} --assembly-dir {params.assemblies:q} "
+            "--masks {input.masks:q} --mask-output {output.masks:q} --output {output.panel:q} "
+            "--cohort {COHORT:q} --reference-sample {params.reference:q}"
+
+rule shared_inputs:
+    input:
+        panel=FLOW["panel"],
+        node_db=str(Path(CFG["shared_preprocessing"]["output"]) / "preprocess/01_preproc/seg_db/data.mdb"),
+        code=str(TR / "adapt_shared_preprocessing.py")
+    output:
+        index=directory(str(ADAPTER / "index")),
+        beds=directory(str(ADAPTER / "graph_anchor"))
+    params: shared=CFG["shared_preprocessing"]["output"], dest=str(ADAPTER)
+    shell:
+        "{PYTHON:q} {input.code:q} --shared-output {params.shared:q} --panel {input.panel:q} "
+        "--output {params.dest:q} --chromosomes {CHROMS:q}"
+
+rule panel_inputs:
+    input: beds=rules.shared_inputs.output.beds, panel=FLOW["panel"], code=str(TR / "prepare_panel.py")
+    output: panel=str(PANEL), samples=str(SAMPLES)
+    run:
+        subprocess.run([PYTHON, input.code, "--paths", str(Path(input.beds) / "paths.tsv"),
+                        "--panel", input.panel, "--out", str(PANEL.parent)], check=True)
+        write(Path(output.samples), ("sample", "role", "fasta"),
+              ((r["sample"], r["role"], r["fasta"]) for r in rows(output.panel)))
+
+rule reference_seeds:
+    input:
+        trf=config["reference_trf"],
+        mask=C["reference_mask"], code=str(TR / "prepare_ref_seeds.py")
+    output: seed=expand(str(SEEDS / "{chrom}.tsv"), chrom=CHROMS), annotation=C["reference_annotation"]
+    params: dest=str(SEEDS), threshold=L["seed_cn_above"]
+    shell:
+        "{PYTHON:q} {input.code:q} --trf {input.trf:q} --mask {input.mask:q} "
+        "--output {params.dest:q} --seed-cn-above {params.threshold} --chromosomes {CHROMS:q}"
+
+module native:
+    snakefile: str(HERE / "rules/LegacyREF.smk")
+    config: CFG
+
+use rule ref_native, candidates_native from native
+
+module candidates:
+    snakefile: str(HERE / "rules/Candidates.smk")
+    config: CFG
+
+rule other_catalog:
+    input: native=str(NATIVE_CANDIDATES / "{chrom}"), done=str(Path(L["output"]) / ".complete/candidates.{chrom}.ok"), annotation=C["reference_annotation"], script=str(TR / "integrate.py")
+    output: C["output"] + "/Other/{chrom}/catalog.tsv"
+    threads: 4
+    params: directory=str(OTHER / "{chrom}")
+    shell:
+        "{PYTHON:q} {input.script:q} --input {input.native:q}/other.tsv --annotation {input.annotation:q} "
+        "--chrom {wildcards.chrom:q} --cohort {COHORT:q} --outdir {params.directory:q} --workers {threads}"
+
+rule ins_localize:
+    input: native=str(NATIVE_CANDIDATES / "{chrom}"), done=str(Path(L["output"]) / ".complete/candidates.{chrom}.ok"), samples=str(SAMPLES), script=str(TR / "locate_ins_motifs.py")
+    output: C["output"] + "/INS/{chrom}/localized/localized_records.tsv"
+    params: directory=str(INS / "{chrom}/localized")
+    threads: 4
+    shell:
+        "{PYTHON:q} {input.script:q} --records {input.native:q}/ins.tsv --samples {input.samples:q} "
+        "--outdir {params.directory:q} --workers {threads} --trf {TRF:q}"
+
+use rule other_reference_cn from candidates with:
+    input:
+        catalog=str(OTHER / "{chrom}/catalog.tsv"), fasta=C["reference_fasta"],
+        fai=C["reference_fasta"] + ".fai", script=str(TR / "recount_other_reference.py")
+
+use rule ins_filter from candidates with:
+    input:
+        records=str(INS / "{chrom}/localized/localized_records.tsv"), reference=C["reference_mask"],
+        masks=C["sample_masks"], provenance=str(NATIVE_CANDIDATES / "{chrom}"), script=str(TR / "filter_ins_regions.py")
+
+use rule ins_catalog, ins_targets from candidates
+
+rule summarize_reference:
+    input: calls=expand(str(REF_CALLS / "{chrom}"), chrom=CHROMS), done=expand(str(Path(L["output"]) / ".complete/ref.{chrom}.ok"), chrom=CHROMS), panel=str(PANEL), code=str(TR / "summarize_native_ref.py")
+    output: str(REF_MATRIX)
+    params: calls=str(REF_CALLS), threshold=L["reference_cn_above"]
+    shell:
+        "{PYTHON:q} {input.code:q} --calls {params.calls:q} --panel {input.panel:q} "
+        "--output {output:q} --reference-cn-above {params.threshold} --chromosomes {CHROMS:q}"
+
+checkpoint recount_manifest:
+    input:
+        other=expand(str(OTHER / "{chrom}/catalog.tsv"), chrom=CHROMS), ins=expand(str(INS / "{chrom}/catalog"), chrom=CHROMS), targets=expand(str(INS / "{chrom}/targets"), chrom=CHROMS),
+        samples=str(SAMPLES), beds=C["bed_root"], pairs=str(PAIRS), code=str(TR / "make_recount_manifest.py")
+    output: str(MANIFEST)
+    params: candidates=C["output"]
+    shell:
+        "{PYTHON:q} {input.code:q} --candidates {params.candidates:q} --samples {input.samples:q} "
+        "--pair-root {input.pairs:q} --bed-root {input.beds:q} --output {output:q} "
+        "--cohort {COHORT:q} --chromosomes {CHROMS:q}"
+
+def batches():
+    manifest = checkpoints.recount_manifest.get().output[0]
+    groups = {}
+    for row in json.loads(Path(manifest).read_text()):
+        groups.setdefault((row["kind"], row["chrom"]), []).append(row["sample"])
+    size = FLOW["batch_size"]
+    result = {}
+    for (kind, chrom), samples in groups.items():
+        samples.sort()
+        for start in range(0, len(samples), size):
+            selected = samples[start:start + size]
+            digest = hashlib.sha256("\n".join(selected).encode()).hexdigest()[:12]
+            key = f"{kind}.{COHORT}.{chrom}.{start//size:04d}.{digest}"
+            result[key] = kind, selected, chrom
+    return result
+
+BATCH_PATTERN = str(RECOUNT / ".reuse_batches/{batch}.complete.json")
+
+rule recount_batch:
+    input:
+        manifest=str(MANIFEST), masks=C["sample_masks"],
+        runner=str(TR / "anchor_union_v3/run_smk_batch.py")
+    output: BATCH_PATTERN
+    log: str(RECOUNT / "logs/batches/{batch}.log")
+    params:
+        kind=lambda w: batches()[w.batch][0],
+        samples=lambda w: batches()[w.batch][1],
+        chrom=lambda w: batches()[w.batch][2],
+        dest=str(RECOUNT), legacy=str(TR / "legacy")
+    shell:
+        "PANVNTR_SAMPLE_MASKS={input.masks:q} OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 "
+        "{PYTHON:q} -u {input.runner:q} --manifest {input.manifest:q} --kind {params.kind:q} "
+        "--cohort {COHORT:q} --chrom {params.chrom:q} --samples {params.samples:q} --output {params.dest:q} "
+        "--legacy {params.legacy:q} --node-location-version node_union_fast_v2 "
+        "--batch_id {wildcards.batch:q} --completion {output:q} > {log:q} 2>&1"
+
+def locus_inputs(w):
+    if w.kind == "REF":
+        return [str(REF_MATRIX)]
+    if w.kind == "Other":
+        return expand(str(OTHER / "{chrom}/{file}"), chrom=CHROMS, file=["catalog.tsv", "reference.tsv"])
+    return expand(str(INS / "{chrom}/catalog"), chrom=CHROMS)
+
+def calls_for_matrix(w):
+    if w.kind == "REF":
+        return []
+    return [BATCH_PATTERN.format(batch=key) for key, (kind, _, _) in batches().items() if kind == w.kind]
+
+rule matrix_inputs_by_kind:
+    input:
+        panel=str(PANEL), loci=locus_inputs, calls=calls_for_matrix,
+        code=str(TR / "matrix_inputs.py")
+    output: manifest=str(WORK / "{kind}/samples.tsv"), catalog_pointer=str(WORK / "{kind}/catalog.path")
+    run:
+        panel = {r["sample"]: r for r in rows(input.panel)}
+        prepared = matrix_inputs(WORK, FLOW, dict(matrix=str(REF_MATRIX), root=str(REF_CALLS)),
+                                 Path(input.panel), panel, Path(C["output"]), RECOUNT, CHROMS, COHORT,
+                                 kinds=[wildcards.kind])
+        Path(output.catalog_pointer).write_text(prepared[wildcards.kind]["catalog"] + "\n")
+
+rule assemble_matrix:
+    input:
+        samples=rules.matrix_inputs_by_kind.output.manifest,
+        catalog=rules.matrix_inputs_by_kind.output.catalog_pointer,
+        mask=C["reference_mask"], code=str(TR / "assemble_matrix.py")
+    output: matrix=OUT + "/{kind}.CN.tsv.gz", removed=OUT + "/{kind}.removed.tsv"
+    params: overlap="--overlap-filter" if FLOW.get("overlap_filter", True) else ""
+    shell:
+        """
+        catalog=$(cat {input.catalog:q})
+        {PYTHON:q} {input.code:q} --catalog "$catalog" --samples {input.samples:q}           --reference-mask {input.mask:q} --output-type {wildcards.kind:q} {params.overlap}           --output {output.matrix:q} --removed {output.removed:q}
+        """

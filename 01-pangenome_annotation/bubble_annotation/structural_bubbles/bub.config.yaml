@@ -1,0 +1,38 @@
+# Copy this config to your run directory; paths are relative to that directory.
+# Requires completed shared preprocessing, not bundled with this code example.
+input_mode: shared
+preprocessing_ok: preprocessing.OK
+shared_preprocess: results/hprc2_chr7_chr10_haplotypes20
+dataset: HPRC2_chr7_chr10_haplotypes20
+output_dir: results/00_bub
+reference:
+  name: CHM13
+  haplotype: 0
+inputs:
+  centromeres: null
+refine:
+  enabled: true
+parameters:
+  low_support: 0.01
+  high_support: 0.05
+  path_merge: 1000
+  block_size: 1000
+  block_algorithm: chain250
+  max_chain_span: 250
+  bubble_refine_c: 1
+  high_frequency_p: 1
+threads:
+  paths: 1
+  filter: 1
+  downstream: 1
+  refine: 1
+  blocks: 1
+index:
+  sample_denominator: null
+execution:
+  python: python
+  Rscript: Rscript
+  gfabase: gfabase
+  bcftools: bcftools
+bucket_chromosomes: []
+sex_chromosomes: []

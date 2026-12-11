@@ -1,0 +1,7 @@
+numpy==1.26.4
+numba==0.59.0
+pandas==2.2.0
+networkx==3.2.1
+pyranges==0.1.4
+seaborn==0.13.2
+matplotlib==3.10.0

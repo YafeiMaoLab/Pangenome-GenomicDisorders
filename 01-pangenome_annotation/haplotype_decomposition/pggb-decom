@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Decompose a single PGGB GFA into haplotype blocks."""
+
+import argparse
+from decimal import Decimal
+import filecmp
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+
+def retain_core_outputs(output, name, support, gap):
+    chain = output / 'summ_chain'
+    prefix = f'{name}@{support}@{gap}'
+    for suffix in ('.block_nodes.tsv', '@.seg_len.csv', '@DEL.sam.reg',
+                   '@DEL.sam.reg2', '@_sta_fre.txt'):
+        (chain / f'{prefix}{suffix}').unlink(missing_ok=True)
+    (chain / f'@{support}@{gap}@{name}_summary.txt').unlink(missing_ok=True)
+    for directory in ('GFA', 'filt_out_PATH', 'full_cluster', 'cluster', 'log'):
+        shutil.rmtree(output / directory)
+    for filename in ('STA.END', 'lar.STA', 'centromere.placeholder.bed', 'input_counts.txt',
+                     'occurrence_chain_audit.json', 'split_audit.json', 'sample_block_coverage.tsv',
+                     'block_plot_group_members.tsv', 'started'):
+        (output / filename).unlink(missing_ok=True)
+
+
+def run_pipeline(args):
+    scripts = Path(__file__).resolve().parent / 'scripts'
+    gfa = args.gfa.resolve()
+    output = args.outdir.resolve()
+    threads = int(os.environ.get('THREADS', '5'))
+    if threads < 1:
+        raise ValueError('THREADS must be positive')
+    gap = args.gap_bp
+    span = max(1, int(gap * Decimal(str(args.refine_ratio))))
+    name = args.region_name or gfa.stem
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', name):
+        raise ValueError('Set REGION_NAME to a name using letters, digits, dots, underscores or hyphens')
+    region = f'{name}#0#x:0-1000000000'
+    paths = output / 'filt_out_PATH'
+    current = paths / f'{region}.path.dou.bef'
+    original = paths / f'{region}.all.path.dou.bef'
+    split = paths / f'{region}.dup.path.dou.bef'
+    representative = paths / f'{region}.representative.dup.path.dou.bef'
+    graph = output / 'GFA' / 'filtered.gfa'
+    full_cluster = output / 'full_cluster'
+    mapping = full_cluster / 'mapping.tsv'
+    env = {**os.environ, 'MPLBACKEND': 'Agg'}
+
+    def run(script, *arguments):
+        subprocess.run([sys.executable, str(scripts / script), *map(str, arguments)],
+                       cwd=output, env=env, check=True)
+
+    def cluster(source, destination, *flags):
+        run('cluster.py', '--paths', source, '--gfa', graph, '--out', destination,
+            '--threads', threads, '--limit', 1000, *flags)
+
+    output.mkdir(parents=True, exist_ok=True)
+    if any(output.iterdir()):
+        raise ValueError(f'Output directory is not empty: {output}; choose a new OUTDIR')
+    try:
+        (output / 'started').touch(exist_ok=False)
+    except FileExistsError:
+        raise ValueError(f'Output already used: {output}; choose a new OUTDIR') from None
+    run('prepare.py', gfa, output, '--region', region)
+    run('graph_filter.py', '--gfa', gfa, '--paths', current, '--out', graph, '--threshold', 6)
+    final_graph = graph.with_name(f'{region}.final.gfa')
+    final_graph.unlink(missing_ok=True)
+    final_graph.symlink_to(graph.name)
+    cache = os.environ.get('FULL_CLUSTER_CACHE')
+    if cache:
+        cache = Path(cache).resolve()
+        if not (filecmp.cmp(current, cache / original.relative_to(output), shallow=False)
+                and filecmp.cmp(graph, cache / graph.relative_to(output), shallow=False)):
+            raise ValueError('Full-path cluster cache does not match the current input')
+        shutil.copytree(cache / 'full_cluster', full_cluster)
+    else:
+        cluster(current, full_cluster)
+
+    shutil.copyfile(current, original)
+    run('full_path_members.py', 'select', '--original', original, '--mapping', mapping,
+        '--output', current)
+    with current.open() as handle:
+        duplicate = any(len(steps) != len({step[:-1] for step in steps})
+                        for line in handle
+                        for steps in [line.split('\t')[2].split(',')])
+    (output / 'log' / f'{region}.dup.log').write_text(f'{region}\n' if duplicate else '')
+    fragments = output / 'cluster'
+    if duplicate:
+        run('occurrence_split.py', current, split, graph, '--max-gap', gap, '--min-support', 1000)
+        run('check_split.py', current, split, output / 'split_audit.json')
+        split.rename(representative)
+        run('full_path_members.py', 'expand', '--original', original, '--mapping', mapping,
+            '--split', representative, '--output', split)
+        cluster(split, fragments, '--dup')
+    else:
+        shutil.copyfile(original, current)
+        cluster(current, fragments)
+
+    shutil.copyfile(fragments / 'representatives.tsv', paths / f'{region}.filt.{gap}')
+    shutil.copyfile(fragments / 'pair.tsv', paths / f'{region}.pair.{gap}')
+    run('block.py', '--t', threads, '--f', args.filter, '--s', gap,
+        '--refine-ratio', args.refine_ratio, '--max-chain-span', span,
+        '--chr', 'x', '--cen', 'centromere.placeholder.bed')
+    chain = output / 'summ_chain'
+    summary = chain / f'@{args.filter}@{gap}@{region}_summary.txt'
+    if not summary.is_file() or not summary.stat().st_size:
+        raise ValueError('Missing block summary')
+    templates = chain / f'{region}@{args.filter}@{gap}.block_nodes.tsv'
+    run('project_blocks.py', gfa, templates, summary, output, '--no-plot',
+        '--min-length-ratio', args.min_length_ratio, '--max-match-gap-bp', 1000)
+    run('plot_block_patterns.py', output, '--mode', args.plot_mode or 'none',
+        '--plot-format', args.plot_format, '--join-gap-bp', 1000)
+    for product in chain.iterdir():
+        if product.is_file() and region in product.name:
+            product.rename(product.with_name(product.name.replace(region, name)))
+    if not args.keep_intermediates:
+        retain_core_outputs(output, name, args.filter, gap)
+    else:
+        (output / 'done.OK').touch()
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog='Environment: OUTDIR (default: results), REGION_NAME (default: GFA stem), '
+               'THREADS (default: 5). Output directory must be empty.',
+    )
+    parser.add_argument('gfa', type=Path, help='Input single-region PGGB GFA')
+    parser.add_argument('-o', '--outdir', type=Path,
+                        default=Path(os.environ.get('OUTDIR', 'results')),
+                        help='Output directory, new or empty (default: OUTDIR or ./results)')
+    parser.add_argument('--region-name', default=os.environ.get('REGION_NAME'),
+                        help='Output file prefix (default: REGION_NAME or GFA file stem)')
+    parser.add_argument('--filter', type=int, default=23, help='Low-support threshold (default: 23)')
+    parser.add_argument('--gap-bp', type=int, default=1000,
+                        help='DUP and block-chain connection distance in bp (default: 1000)')
+    parser.add_argument('--refine-ratio', type=float, default=.25,
+                        help='Breakpoint refinement ratio (default: 0.25)')
+    parser.add_argument('--min-length-ratio', type=float, default=.5,
+                        help='Strict minimum projected/template length ratio (default: 0.5)')
+    parser.add_argument('--plot-mode', choices=('group', 'all', 'both'),
+                        help='Draw representative groups, all paths, or both (default: no plots)')
+    parser.add_argument('--plot-format', choices=('png', 'pdf', 'both'), default='both',
+                        help='Write PNG, PDF, or both when --plot-mode is set (default: both)')
+    parser.add_argument('--keep-intermediates', action='store_true',
+                        help='Keep all audit, graph, clustering and other intermediate files after success')
+    args = parser.parse_args()
+    if not args.gfa.is_file():
+        parser.error(f'GFA file not found: {args.gfa}')
+    if args.filter < 0 or args.gap_bp <= 0 or not 0 < args.refine_ratio <= 1:
+        parser.error('Require filter >= 0, gap-bp > 0 and 0 < refine-ratio <= 1')
+    if not 0 <= args.min_length_ratio < 1:
+        parser.error('Require 0 <= min-length-ratio < 1')
+
+    try:
+        run_pipeline(args)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f'Pipeline failed: {error}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

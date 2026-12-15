@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import time
+import sys
 from pathlib import Path
 
 def main():
@@ -47,6 +48,9 @@ def main():
     dst = Path(a.output).resolve()
     dst.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(source,dst)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+    from decision_evidence import save_decision_evidence
+    save_decision_evidence(work / 'contig_feature/result', dst.parent / 'decision_evidence')
     print(f'[feature] output={dst} elapsed={time.monotonic()-start:.1f}s',flush=True)
 
 if __name__=='__main__':

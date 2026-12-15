@@ -161,7 +161,7 @@ def main():
         return
     cmd=['Rscript',str(Path(a.r_script).resolve()),str(source),str(out/'source.check.tsv'),
          str(expanded),str(Path(a.target_bed).resolve()),str(out/'feature')]
-    logging.info('Run feature: original 0.8 thresholds, all-anchor actual annotation links')
+    logging.info('Run feature: configured thresholds, all-anchor actual annotation links')
     with open(out/'feature.log','w') as log:
         status=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT).returncode
     if status: raise RuntimeError('R feature failed; see '+str(out/'feature.log'))

@@ -1,4 +1,4 @@
-"""One entry: iterative catalogue -> feature + CHM13 -> pair refine -> AF."""
+"""One entry: iterative catalogue -> feature + reference -> pair refine -> AF."""
 from pathlib import Path
 import json
 import os
@@ -17,7 +17,10 @@ PAIR_ROOT = Path(config['pair_root']).expanduser().resolve()
 REFBED = Path(config['reference_bed']).expanduser().resolve()
 NAMES = [str(Path(p).expanduser().resolve()) for p in config['cor_name_files']]
 FOUND = {p.parent.name: p.absolute() for p in ROOT.glob('*/nonref_candidate.bed')}
-EXCLUDED = set(config.get('exclude_population_targets', ['CHM13','CHM13v2','T2TCHM13','GRCh38']))
+REFITER = Path(config.get('reference_iter') or config['chm13_iter']).expanduser().resolve()
+REFSAMPLE = config.get('reference_sample') or config.get('chm13_sample') or REFITER.parent.name
+REFTAG = '_reference_' + REFSAMPLE
+EXCLUDED = set(config.get('exclude_population_targets', [])) | {REFSAMPLE}
 SOURCES = config.get('source_samples', []) or sorted(set(FOUND)-EXCLUDED)
 ORDER_FILE = config.get('sample_order_file', '')
 if ORDER_FILE:
@@ -40,24 +43,12 @@ for label, samples in [('sources', SOURCES), ('targets', TARGETS)]:
 BACKFILL = config.get('backfill_policy', 'direct_and_representative')
 POLICY = config.get('refine_policy', 'require_pair_full')
 DENOMINATOR = config.get('frequency_denominator', 'called')
-SUPPLEMENT_CLEAN = config.get('supplement_clean', True)
-if not isinstance(SUPPLEMENT_CLEAN, bool): raise ValueError('supplement_clean must be true or false')
 if BACKFILL not in ('direct_only','direct_and_representative'):
     raise ValueError('Invalid backfill_policy')
 if POLICY not in ('require_pair_full','annotate_only'):
     raise ValueError('Invalid refine_policy')
 if DENOMINATOR not in ('called','all_targets'):
     raise ValueError('Invalid frequency_denominator')
-if config.get('chm13_iter'):
-    REFITER = Path(config['chm13_iter']).expanduser().resolve()
-else:
-    hits = [p for p in REFINE.glob('*/*.sim.iter.END')
-            if any(x in p.parent.name.lower() for x in ('chm13','t2t'))]
-    if len(hits) != 1:
-        raise ValueError('Set exact chm13_iter; auto-discovery found '+str(hits))
-    REFITER = hits[0]
-REFSAMPLE = config.get('chm13_sample') or REFITER.parent.name
-REFTAG = '_reference_CHM13'
 if REFTAG in set(TARGETS) | set(SOURCES): raise ValueError('Reserved reference job name')
 JOBS = TARGETS + [REFTAG]
 def candidate(sample): return str(FOUND[sample])
@@ -89,13 +80,16 @@ SPLIT = str(OUT/'pairwise/split_catalogue')
 SOURCECHECK = str(OUT/'pairwise/source_checks/{source}')
 PAIRWISE = str(OUT/'pairwise/samples/{sample}')
 REFINED = str(OUT/'refined/{sample}/TE_status.refined.tsv.gz')
-FREQUENCY = str(OUT/'frequency/nonref.frequency.with_CHM13.tsv.gz')
+FREQUENCY = str(OUT/'frequency'/f'nonref.frequency.with_{REFSAMPLE}.tsv.gz')
 SPEC = str(OUT/'inputs.resolved.json')
+
+THRESHOLDS = config.get('thresholds', {})
 
 def call(command, log, threads=1):
     Path(log).parent.mkdir(parents=True,exist_ok=True)
     TMP.mkdir(parents=True,exist_ok=True)
     env = os.environ.copy()
+    env.update({'TE_' + k.upper(): str(v) for k, v in THRESHOLDS.items()})
     env.update(TMPDIR=str(TMP),TMP=str(TMP),TEMP=str(TMP),
                NONREF_THREADS=str(threads),OMP_NUM_THREADS=str(threads),
                OPENBLAS_NUM_THREADS='1',R_DATATABLE_NUM_THREADS=str(threads))
@@ -112,6 +106,7 @@ rule resolve_inputs:
     input:
         candidates=[candidate(s) for s in SOURCES],
         order=([str(order_path)] if ORDER_FILE else [])
+    params: reference_name=REFSAMPLE,reference_iter=str(REFITER)
     output: SPEC
     run:
         Path(output[0]).parent.mkdir(parents=True,exist_ok=True)
@@ -119,8 +114,8 @@ rule resolve_inputs:
         spec.update(source_samples=SOURCES,targets=TARGETS,nonref_root=str(ROOT),
                     refine_root=str(REFINE),pair_file=str(PAIR),pair_root=str(PAIR_ROOT),
                     backfill_policy=BACKFILL,refine_policy=POLICY,denominator=DENOMINATOR,
-                    chm13_sample=REFSAMPLE,chm13_iter=str(REFITER),
-                    chm13_status=RAW.format(sample=REFTAG),
+                    reference_sample=REFSAMPLE,reference_iter=str(REFITER),
+                    reference_status_file=RAW.format(sample=REFTAG),
                     refined_files={s:REFINED.format(sample=s) for s in TARGETS})
         Path(output[0]).write_text(json.dumps(spec,indent=2))
 
@@ -130,16 +125,17 @@ rule iterative_catalogue:
         iters=[original_iter(s) for s in SOURCES],
         script=str(SCRIPTS/'iterate_catalogue.py'),
         helper=[str(SCRIPTS/'nonref_target_workflow.py'),str(SCRIPTS/'nonref_pairwise_coverage.py')]
+    params: thresholds=THRESHOLDS
     output: directory(CAT)
-    resources: mem_mb=int(config.get('catalogue_mem_mb',64000)),te_io=1,te_heavy=1
+    resources: te_io=1,te_heavy=1
     log: str(OUT/'logs/catalogue.log')
     run:
         call([PYTHON,input.script,'--spec',input.spec,'--out-dir',output[0]],log[0])
 
 rule reference_bed:
-    input: bed=str(REFBED),script=str(SCRIPTS/'chm13_reference_tools.py')
+    input: bed=str(REFBED),script=str(SCRIPTS/'reference_tools.py')
     output: str(OUT/'reference/TE.12col.bed')
-    resources: mem_mb=1000,te_io=1
+    resources: te_io=1
     log: str(OUT/'logs/reference_bed.log')
     run:
         call([PYTHON,input.script,'convert','--input',input.bed,'--output',output[0]],log[0])
@@ -150,7 +146,7 @@ rule prepare_target:
         iter=lambda w:target_iter(w.sample),
         script=str(SCRIPTS/'nonref_target_workflow.py'),rscript=str(SCRIPTS/'nonref_feature_all.r')
     output: directory(PREP)
-    resources: mem_mb=int(config.get('prepare_mem_mb',16000)),te_io=1
+    resources: te_io=1
     log: str(OUT/'logs/prepare/{sample}.log')
     run:
         call([PYTHON,input.script,'--prepare-only','--source-bed',SOURCEBED,'--pair',SMALLPAIR,
@@ -162,18 +158,19 @@ rule feature_target:
     input:
         catalogue=CAT,prepared=PREP,bed=lambda w:target_bed(w.sample),
         script=str(SCRIPTS/'nonref_feature_all.r')
+    params: thresholds=THRESHOLDS
     output: directory(FEATURE)
     threads: int(config.get('feature_threads',2))
-    resources: mem_mb=int(config.get('feature_mem_mb',64000)),te_heavy=1
+    resources: te_heavy=1
     log: str(OUT/'logs/feature/{sample}.log')
     run:
         call([RSCRIPT,input.script,SOURCEBED,Path(input.prepared)/'source.check.tsv',
               Path(input.prepared)/'target.backfilled.iter.END',input.bed,output[0]],log[0],threads)
 
 rule raw_status:
-    input: feature=FEATURE,script=str(SCRIPTS/'chm13_reference_tools.py')
+    input: feature=FEATURE,script=str(SCRIPTS/'reference_tools.py')
     output: RAW
-    resources: mem_mb=2000,te_io=1
+    resources: te_io=1
     log: str(OUT/'logs/raw/{sample}.log')
     run:
         # Keep the original R anchor/annotation links, but avoid enormous duplicated target_ID tails.
@@ -186,7 +183,7 @@ rule split_catalogue:
         pairs=sorted(str(p) for p in PAIR_ROOT.glob('*.tsv')),
         script=str(SCRIPTS/'nonref_pairwise_coverage.py')
     output: directory(SPLIT)
-    resources: mem_mb=8000,te_io=1
+    resources: te_io=1
     log: str(OUT/'logs/pair_split.log')
     run:
         spec = dict(catalogue=SOURCEBED,sources=SOURCES,targets=TARGETS,
@@ -200,7 +197,7 @@ rule pair_source:
         split=SPLIT,script=str(SCRIPTS/'nonref_pairwise_coverage.py'),
         pairs=sorted(str(p) for p in PAIR_ROOT.glob('*.tsv'))
     output: directory(SOURCECHECK)
-    resources: mem_mb=int(config.get('pair_source_mem_mb',32000)),te_io=1
+    resources: te_io=1
     log: str(OUT/'logs/pair_source/{source}.log')
     run:
         call([PYTHON,input.script,'source','--split',input.split,'--sample',wildcards.source,
@@ -211,7 +208,7 @@ rule pair_target:
         split=SPLIT,sources=expand(SOURCECHECK,source=SOURCES),status=RAW,
         script=str(SCRIPTS/'nonref_pairwise_coverage.py')
     output: directory(PAIRWISE)
-    resources: mem_mb=int(config.get('pair_target_mem_mb',16000)),te_io=1
+    resources: te_io=1
     log: str(OUT/'logs/pair_target/{sample}.log')
     run:
         call([PYTHON,input.script,'annotate','--split',input.split,
@@ -220,9 +217,12 @@ rule pair_target:
 
 rule annotation_check:
     input: feature=FEATURE,prepared=PREP,catalogue=CAT,
+        orientation=str(HERE.parents[1]/'scripts/te_orientation.py'),
+        evidence=str(HERE.parents[1]/'scripts/decision_evidence.py'),
         script=str(SCRIPTS/'annotation_backfill.py'),helper=str(SCRIPTS/'nonref_pairwise_coverage.py')
+    params: thresholds=THRESHOLDS
     output: directory(ANNOTATION_CHECK)
-    resources: mem_mb=int(config.get('annotation_check_mem_mb',8000)),te_io=1
+    resources: te_io=1
     log: str(OUT/'logs/annotation_check/{sample}.log')
     run:
         call([PYTHON,input.script,'audit','--feature-dir',input.feature,
@@ -231,13 +231,20 @@ rule annotation_check:
 
 rule annotation_supplement:
     input: annotation=ANNOTATION_CHECK,clean=lambda w:target_bed(w.sample),
+        reference=str(REFBED),catalogue=CAT,
+        ref_calls=lambda w:[] if w.sample == REFTAG else str(ROOT/w.sample/'decision_evidence/decision_calls.tsv.gz'),
+        ref_anchors=lambda w:[] if w.sample == REFTAG else str(ROOT/w.sample/'decision_evidence/score_anchors.tsv.gz'),
+        orientation=str(HERE.parents[1]/'scripts/te_orientation.py'),
         script=str(SCRIPTS/'annotation_backfill.py'),helper=str(SCRIPTS/'nonref_pairwise_coverage.py')
+    params: thresholds=THRESHOLDS
     output: directory(SUPPLEMENT)
-    resources: mem_mb=int(config.get('annotation_supplement_mem_mb',16000)),te_io=1
+    resources: te_io=1
     log: str(OUT/'logs/annotation_supplement/{sample}.log')
     run:
+        ref_args = [] if wildcards.sample == REFTAG else ['--ref-evidence',Path(input.ref_calls).parent]
         call([PYTHON,input.script,'transfer','--clean',input.clean,
-              '--queue',Path(input.annotation)/'backfill_anchors.tsv.gz',
+              *ref_args,'--nonref-evidence',input.annotation,
+              '--reference-bed',input.reference,'--source-bed',SOURCEBED,'--anchors',OUT.parent/'graph_anchor',
               '--target-sample',target_name(wildcards.sample),'--out-dir',output[0]],log[0])
 
 SOURCE_GRAPH_REGIONS = config.get('source_graph_regions')
@@ -245,12 +252,12 @@ SOURCE_GRAPH_REGIONS = config.get('source_graph_regions')
 
 rule refine_target:
     input:
-        pairwise=PAIRWISE, annotation=ANNOTATION_CHECK, spec=SPEC,
+        pairwise=PAIRWISE, annotation=ANNOTATION_CHECK, supplement=SUPPLEMENT, spec=SPEC,
         script=str(SCRIPTS/'refine_frequency.py'),
         catalogue=lambda w: CAT if SOURCE_GRAPH_REGIONS else [],
         graph_regions=lambda w: SOURCE_GRAPH_REGIONS or []
     output: REFINED
-    resources: mem_mb=4000,te_io=1
+    resources: te_io=1
     log: str(OUT/'logs/refine/{sample}.log')
     run:
         command = [PYTHON,input.script,'refine','--input',Path(input.pairwise)/'TE_status.pairwise.tsv.gz',
@@ -263,17 +270,18 @@ rule refine_target:
 
 rule summarize_frequency:
     input:
-        spec=SPEC,refined=expand(REFINED,sample=TARGETS),chm13=RAW.format(sample=REFTAG),
+        spec=SPEC,refined=expand(REFINED,sample=TARGETS),reference_raw=RAW.format(sample=REFTAG),
+        reference_annotations=SUPPLEMENT.format(sample=REFTAG),
         script=str(SCRIPTS/'refine_frequency.py')
     output: FREQUENCY
-    resources: mem_mb=int(config.get('frequency_mem_mb',16000)),te_io=1
+    resources: te_io=1
     log: str(OUT/'logs/frequency.log')
     run:
         call([PYTHON,input.script,'frequency','--spec',input.spec,'--output',output[0]],log[0])
 
 rule complete:
     input: frequency=FREQUENCY,refined=expand(REFINED,sample=TARGETS),spec=SPEC,
-        supplemented=(expand(SUPPLEMENT,sample=TARGETS) if SUPPLEMENT_CLEAN else [])
+        supplemented=expand(SUPPLEMENT,sample=TARGETS)
     output: counts=str(OUT/'summary/refined_counts.tsv'),complete=str(OUT/'complete.json')
     run:
         import csv
@@ -290,7 +298,7 @@ rule complete:
                         counts[(row['raw_value'],row['pair_check'],row['refined_value'],row['refined_reason'])] += 1
                 for key,n in sorted(counts.items()): writer.writerow([sample,*key,n])
         Path(output.complete).write_text(json.dumps(dict(complete=True,
-            source_samples=SOURCES,target_samples=TARGETS,chm13_sample=REFSAMPLE,
+            source_samples=SOURCES,target_samples=TARGETS,reference_sample=REFSAMPLE,
             backfill_policy=BACKFILL,refine_policy=POLICY,frequency_denominator=DENOMINATOR,
-            supplemented_clean=SUPPLEMENT_CLEAN,annotation_backfill_method='SOURCE_TRANSFER_NO_REPEATMASKER',
+            supplemented_clean=True,annotation_backfill_method='SELECTED_REF_SAMPLE_SCORE_ANCHORS',
             matrix_recomputed_with_supplemented_clean=False),indent=2))

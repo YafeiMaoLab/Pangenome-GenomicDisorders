@@ -1,6 +1,5 @@
 """Run shared preprocessing and expose its outputs in the SD work directory."""
 from combine_regional_graphs import combine_graphs
-from bubble_preprocess import write_windows
 
 SHARED = C["shared_preprocess"]
 REGIONS = SHARED["chromosomes"]
@@ -55,7 +54,7 @@ rule shared_sd_preprocess:
         workflow=str(SHARED_ROOT / "Snakefile"),
         code=[str(p) for folder in ("scripts", "rules", "vendor")
               for p in (SHARED_ROOT / folder).rglob("*") if p.is_file() and p.suffix in (".py", ".smk")]
-    output: ready=SHARED_READY, pairs=SHARED_PAIR_MANIFEST
+    output: ready=SHARED_READY, pairs=SHARED_PAIR_MANIFEST, lengths=str(SHARED_PRE / "reference.lengths.tsv")
     threads: workflow.cores
     log: OUT + "/logs/shared_preprocess.log"
     run:
@@ -64,14 +63,14 @@ rule shared_sd_preprocess:
         work.mkdir(parents=True, exist_ok=True)
         config_path = work / "inputs.json"
         config_path.write_text(json.dumps(dict(
-            input_mode="raw", dataset=C["cohort"], output_dir=str(SHARED_OUT),
+            dataset=C["cohort"], output_dir=str(SHARED_OUT),
             reference=SHARED["reference"],
             inputs=dict(graph_gfa=input.graph, vcf=input.vcf, samples=input.samples,
                         chromosomes=input.chromosomes, regions_bed=input.bed),
             execution=dict(python=PY),
         )))
         with open(log[0], "w") as stream:
-            subprocess.run([SNK, "-s", input.workflow, "sd_inputs", "--configfile", str(config_path),
+            subprocess.run([SNK, "-s", input.workflow, "all", "--configfile", str(config_path),
                             "--cores", str(threads), "--rerun-incomplete", *job_thread_args(C)],
                            cwd=work, env=discovery_environment(C), stdout=stream,
                            stderr=subprocess.STDOUT, check=True)
@@ -93,10 +92,4 @@ rule shared_sd_preprocess:
             if target.is_symlink() and target.resolve() == source.resolve():
                 continue
             target.symlink_to(source, target_is_directory=source.is_dir())
-        split = SHARED_SD / "spli_win"
-        split.mkdir(exist_ok=True)
-        window = SHARED_PRE / "cor_window.bed"
-        write_windows({chrom: window for chrom in SHARED_CHROMS},
-                      {chrom: split / f"{chrom}_cor_window.bed" for chrom in SHARED_CHROMS},
-                      SHARED_SD / "cor_window.bed", split / "split.OK")
         Path(output.ready).touch()

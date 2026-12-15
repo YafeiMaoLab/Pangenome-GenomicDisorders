@@ -79,28 +79,6 @@ def regions(cfg,sample):
         path.write_text(''.join(line+'\n' for line in content if line.split('\t')[0]==prefix+c['chrom']))
 
 
-def windows(cfg,output):
-    pre=Path(cfg['output_dir'])/'preprocess/01_preproc'
-    source=cfg['raw_inputs'].get('regions_bed')
-    if source:
-        prefix=cfg['reference']['name']+'#'+cfg['reference']['haplotype']+'#'
-        selected={r['chrom'] for r in cfg['chromosomes']};normalized=pre/'regions.normalized.bed'
-        with Path(source).open() as data,normalized.open('w') as handle:
-            for line in data:
-                if not line.strip() or line.startswith('#'):continue
-                z=line.split();c=z[0][len(prefix):] if z[0].startswith(prefix) else z[0]
-                if c in selected:handle.write(f'{prefix+c}\t{int(z[1])}\t{int(z[2])}\n')
-        cmd=['bedtools','makewindows','-b',str(normalized)]
-    else:cmd=['bedtools','makewindows','-g',str(pre/'reference.lengths.tsv')]
-    cmd+=['-w',str(cfg['parameters']['window_size']),'-s',str(cfg['parameters']['window_step'])]
-    # Exactly the original bedtools makewindows + awk start+1 convention.
-    with Path(output).open('w') as handle:
-        process=subprocess.Popen(cmd,stdout=subprocess.PIPE,text=True)
-        for line in process.stdout:
-            c,a,b=line.split()[:3];handle.write(f'{c}\t{int(a)+1}\t{b}\n')
-        if process.wait():raise RuntimeError('bedtools makewindows failed')
-
-
 def split_reference(cfg,chrom,output):
     source=Path(cfg['output_dir'])/'preprocess/01_preproc/reg.posCHM.txt'
     Path(output).parent.mkdir(parents=True,exist_ok=True)
@@ -111,12 +89,11 @@ def split_reference(cfg,chrom,output):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('stage',choices=['extract','reference-csv','regions','windows','split-reference']);p.add_argument('--config',required=True);p.add_argument('--sample');p.add_argument('--chrom');p.add_argument('--output');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('stage',choices=['extract','reference-csv','regions','split-reference']);p.add_argument('--config',required=True);p.add_argument('--sample');p.add_argument('--chrom');p.add_argument('--output');a=p.parse_args()
     cfg=json.loads(Path(a.config).read_text())
     if a.stage=='extract':extract(cfg)
     elif a.stage=='reference-csv':reference_csv(cfg)
     elif a.stage=='regions':regions(cfg,a.sample)
-    elif a.stage=='windows':windows(cfg,a.output)
     else:split_reference(cfg,a.chrom,a.output)
 
 if __name__=='__main__':main()

@@ -1,4 +1,4 @@
-from bubble_preprocess import write_vcf, write_windows
+from bubble_preprocess import write_vcf
 
 BUBBLE = C["bubble_preprocess"]
 BUBBLE_CHROMS = list(BUBBLE["chromosomes"])
@@ -10,8 +10,7 @@ COORDS = PREPROC + "/spli_vcf/{bubble_chr}/reg.vcfcor"
 HEADER = PREPROC + "/spli_vcf/{bubble_chr}/headern"
 SPLIT_WINDOWS = PREPROC + "/spli_win/{bubble_chr}_cor_window.bed"
 WINDOWS_READY = PREPROC + "/spli_win/split.OK"
-BUBBLE_FILES = expand([GENO, REG, COORDS, HEADER, SPLIT_WINDOWS], bubble_chr=BUBBLE_CHROMS)
-BUBBLE_FILES += [WINDOWS_READY, PREPROC + "/cor_window.bed"]
+BUBBLE_FILES = expand([GENO, REG, COORDS, HEADER], bubble_chr=BUBBLE_CHROMS)
 
 rule bubble_genotypes:
     input:
@@ -24,18 +23,6 @@ rule bubble_genotypes:
     run:
         write_vcf(input.vcf, wildcards.bubble_chr, input.names, output.geno,
                   output.reg, output.coordinates, output.header)
-
-rule bubble_windows:
-    input:
-        windows=[BUBBLE["chromosomes"][chrom]["windows"] for chrom in BUBBLE_CHROMS],
-        code=BUBBLE_CODE
-    output:
-        split=expand(SPLIT_WINDOWS, bubble_chr=BUBBLE_CHROMS),
-        combined=PREPROC + "/cor_window.bed",
-        ready=WINDOWS_READY
-    run:
-        write_windows(dict(zip(BUBBLE_CHROMS, input.windows)),
-                      dict(zip(BUBBLE_CHROMS, output.split)), output.combined, output.ready)
 
 if BUBBLE.get("graph_preproc"):
     GRAPH_PREPROC = Path(BUBBLE["graph_preproc"]).resolve()

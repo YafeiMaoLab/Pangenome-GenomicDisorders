@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pairwise-aware states and streaming AF with CHM13 assessed before summary."""
+"""Pairwise-aware states and streaming AF with reference assessed before summary."""
 import argparse
 import csv
 import gzip
@@ -90,13 +90,16 @@ def frequency(spec, output):
     if denominator not in ('called','all_targets'):
         raise ValueError('Unknown denominator')
     refs = {}
-    with op(spec['chm13_status']) as f:
+    reference = spec.get('reference_sample') or spec['chm13_sample']
+    with op(spec.get('reference_status_file') or spec['chm13_status']) as f:
         r = csv.DictReader(f,delimiter='\t')
         for row in r:
             uid = row['ID']
-            if uid in refs or row['Value'] not in ('1','0','-1'):
-                raise ValueError('Duplicate/invalid CHM13 status')
-            refs[uid] = (row['Value'],row['reason'])
+            if uid in refs or row['Value'] not in ('1','0','-1','.'):
+                raise ValueError('Duplicate/invalid reference status')
+            # The reference is assumed covered and never enters population pair filtering.
+            final = {'1':'1', '0':'-1', '-1':'-1', '.':'.'}[row['Value']]
+            refs[uid] = (row['Value'], row['reason'], final)
     lookup = {}; ids = []
     counts = [array('I') for _ in range(4)]
     seen = array('I')
@@ -124,13 +127,13 @@ def frequency(spec, output):
         if n != len(ids):
             raise ValueError('Target catalogue row count differs')
     if not ids or set(refs) != set(ids):
-        raise ValueError('CHM13 and population catalogue IDs differ')
+        raise ValueError('Reference and population catalogue IDs differ')
     Path(output).parent.mkdir(parents=True,exist_ok=True)
     with op(output,'wt') as f:
         w = csv.writer(f,delimiter='\t')
         w.writerow(['source_sample','source_contig','source_ID','source_unique_ID',
                     'n_target_haplotypes','n_1','n_original_0','n_original_minus1','n_missing','n_called','AF_denominator',
-                    'AF','AF_called','AF_all_targets','CHM13_Value','CHM13_reason','CHM13_PASS',
+                    'AF','AF_called','AF_all_targets',f'{reference}_Value',f'{reference}_reason',f'{reference}_PASS',f'{reference}_final','reference_status',
                     'denominator_policy'])
         for i, uid in enumerate(ids):
             parts = uid.split('::')
@@ -140,11 +143,11 @@ def frequency(spec, output):
             called = one+zero+minus1
             den = called if denominator == 'called' else len(samples)
             fmt = lambda a,b: f'{a/b:.8f}' if b else 'NA'
-            rv, rr = refs[uid]
-            # Keep unknown reference assessment unknown, unlike the old binary append.
-            flag = rv if rv in ('1','0') else 'NA'
+            rv, rr, final = refs[uid]
+            status = {'1':'REF', '-1':'NONREF', '.':'UNKNOWN'}[final]
+            flag = {'1':'1', '-1':'0', '.':'NA'}[final]
             w.writerow([*parts,uid,len(samples),one,zero,minus1,missing,called,den,fmt(one,den),
-                        fmt(one,called),fmt(one,len(samples)),rv,rr,flag,denominator])
+                        fmt(one,called),fmt(one,len(samples)),rv,rr,flag,final,status,denominator])
 
 
 if __name__ == '__main__':

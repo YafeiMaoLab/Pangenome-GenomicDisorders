@@ -38,12 +38,18 @@ SIMILARITY = DISCOVERY.get('enabled', False) and DISCOVERY.get('similarity', {})
 SIMILARITY_READY = OUT+'/similarity.ready.json'
 BUBBLE_FILES = []
 BUBBLE_SIM_INPUTS = []
-if C.get("shared_preprocess"):
+if C.get("shared_preprocess_config"):
+    include: "workflow/shared_config_preprocess.smk"
+elif C.get("shared_preprocess"):
     include: "workflow/shared_preprocess.smk"
 elif C.get("bubble_preprocess"):
     include: "workflow/bubble_preprocess.smk"
     if DISCOVERY.get("enabled") and Path(DISCOVERY["config"]["candi_dir"]).resolve() != Path(PREPROC).parent:
         raise ValueError("discovery.config.candi_dir must equal bubble_preprocess.workdir")
+
+
+if DISCOVERY.get("enabled", False):
+    include: "workflow/reference_windows.smk"
 
 
 if SIMILARITY:
@@ -94,7 +100,7 @@ rule status:
         '{PY:q} {input.code:q} {input.rows:q} -o {output.status:q} --audit {output.audit:q} > {log:q} 2>&1'
 
 PAIR_READY = []
-if C.get("shared_preprocess"):
+if C.get("shared_preprocess") or C.get("shared_preprocess_config"):
     PAIR_READY = [SHARED_PAIR_MANIFEST]
 elif C.get("shared_pairwise_config"):
     SHARED_PAIR_SPEC = Path(C["shared_pairwise_config"])

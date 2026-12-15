@@ -20,7 +20,7 @@ else:
 
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
-VCF="/data/3/users/jmhan/HPRC2/hprc-v2.0-mc-chm13.wave.vcf.gz.tmp"
+VCF=config.get("vcf", "")
 GFA=data_dir+pro_name+".gfa"
 GFABASE="/home/jmhan/pangenome/software/gfabase"
 
@@ -78,6 +78,7 @@ rule gene_t2t_ref_path:
 	input:
 		rules.gene_RM.output
 	output:
+		f"{base_dir}02_index_construction/TE_div/pre_data/RM_TE_final.bed",
 		expand("{base_dir}02_index_construction/TE_div/pre_data/spli_chr/RM_TE.{chr}.bed",base_dir=base_dir, chr=allchrom)
 	shell:
 		'''

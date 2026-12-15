@@ -21,11 +21,12 @@ rule all:
     default_target: True
     input:
         OUT + "/indices/" + CFG["dataset"] + ".complex",
-        OUT + "/indices/indices.tsv",
-        OUT + "/indices/report.json"
+        OUT + "/indices/indices.tsv"
 
 if CFG["input_mode"] == "raw":
     include: "rules/preprocessing.smk"
+if CFG.get("shared_preprocess_config"):
+    include: "rules/shared_preprocessing.smk"
 include: "rules/inputs.smk"
 include: "rules/main_paths.smk"
 include: "rules/main_downstream.smk"

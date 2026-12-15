@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export reference/nonreference TE matrices; preserve missingness and map 0 to -1."""
+"""Export reference- and sample-derived TE matrices; preserve missingness and map 0 to -1."""
 import os
 os.environ.setdefault('POLARS_MAX_THREADS','2')
 import argparse
@@ -35,15 +35,15 @@ def master_ids(kind,spec):
         if t['source_ID'].n_unique()!=t.height:raise ValueError('Reference ID spans multiple contigs')
         raw=t['source_ID'].to_numpy()
         public=['REF::'+c.rsplit('#',1)[-1]+'::'+str(i) for c,i in t.iter_rows()]
-        meta=t.with_columns(pl.Series('ID',public),pl.lit('reference').alias('annotation_type'))
+        meta=t.with_columns(pl.Series('ID',public),pl.lit('REF').alias('annotation_type'))
     else:
         path=Path(spec['output_dir'])/'catalogue/nonref.representatives.bed'
         t=pl.read_csv(path,separator='\t',has_header=False,columns=[0,11],infer_schema_length=1000)
         t=t.rename(dict(zip(t.columns,['contig','source_ID']))).unique(maintain_order=True)
         if t['source_ID'].n_unique()!=t.height:raise ValueError('Nonref ID spans multiple contigs')
         raw=t['source_ID'].to_numpy()
-        public=['NONREF::'+i for i in raw]
-        meta=t.with_columns(pl.Series('ID',public),pl.lit('nonreference').alias('annotation_type'))
+        public=['SAMPLE::'+i for i in raw]
+        meta=t.with_columns(pl.Series('ID',public),pl.lit('SAMPLE').alias('annotation_type'))
     if len(set(public))!=len(public):raise ValueError('Duplicate exported IDs')
     return raw,public,meta.select('ID','annotation_type','contig','source_ID'),path
 
@@ -78,7 +78,7 @@ def build_kind(cohort,kind,spec,samples,out,workers,chunk):
         valcol='refined_value'
     missing_paths=[str(p) for p in paths if not p.is_file()]
     if missing_paths:raise FileNotFoundError('Missing status inputs; no sample columns removed or fabricated: '+str(missing_paths))
-    manifest={'cohort':cohort,'kind':kind,'samples':samples,'master':stat(master),
+    manifest={'cohort':cohort,'kind':kind,'id_prefix':'REF' if kind=='reference' else 'SAMPLE','samples':samples,'master':stat(master),
               'files':[stat(p) for p in paths],'encoding':ENCODING,'source_value_column':valcol}
     fingerprint=signature(manifest)
     atomic_json(out/f'{kind}.inputs.json',manifest)
@@ -153,7 +153,6 @@ def build_kind(cohort,kind,spec,samples,out,workers,chunk):
     flat=np.bincount((matrix.ravel()+1).astype(np.uint8),minlength=3)
     expected=[sum(a['matrix_minus1'] for a in audits),sum(a['matrix_missing'] for a in audits),sum(a['matrix_1'] for a in audits)]
     if list(map(int,flat))!=expected:raise ValueError('Matrix/sample audit mismatch')
-    metadata.write_csv(out/f'{kind}.ID_mapping.tsv',separator='\t')
     pl.DataFrame([{k:v for k,v in x.items() if k not in ('input','key')} for x in audits]).write_csv(out/f'{kind}.sample_counts.tsv',separator='\t')
     write_body(body,matrix,public,samples,chunk)
     summary={'fingerprint':fingerprint,'rows':len(raw),'samples':len(samples),
@@ -224,7 +223,9 @@ def main():
         for kind in dict.fromkeys(a.kinds):
             body,stats=build_kind(cohort,kind,spec,samples,out,a.workers,a.chunk_rows)
             name=out/f'{cohort}.{kind}.matrix.tsv.gz'
-            concat_members(name,header,[body]);bodies.append(body);summary['kinds'][kind]=stats
+            if set(a.kinds) != {'reference', 'nonreference'}:
+                concat_members(name,header,[body])
+            bodies.append(body);summary['kinds'][kind]=stats
         if set(a.kinds)=={'reference','nonreference'}:
             concat_members(out/f'{cohort}.all_TE.matrix.tsv.gz',header,bodies)
         summary['combined_rows']=sum(x['rows'] for x in summary['kinds'].values())

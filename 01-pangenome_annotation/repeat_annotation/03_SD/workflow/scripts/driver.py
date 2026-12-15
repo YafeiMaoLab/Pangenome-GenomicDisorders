@@ -8,7 +8,9 @@ STAGES = ['02.inter_sim.smk','03.ref_SDcor.smk','04.ref_SDcor_mer.smk','05.endpr
 
 def mask_inputs(c):
     from status_tools import read_names
-    names=read_names(c.get('cor_name_files',[]))
+    names={s.casefold(): key for s, key in c.get('shared_sample_keys', {}).items()}
+    names.update(read_names([p for p in c.get('cor_name_files', [])
+                             if not c.get('shared_preprocess_config') or Path(p).exists()]))
     keys=set()
     for sample in c['samples']:
         k=names.get(sample.casefold())
@@ -42,6 +44,45 @@ def load_config(config, here):
                     if values.get(key) and not (key == 'pan_sd_root' and values[key] == 'bundled'):
                         values[key] = str(Path(values[key]).expanduser().resolve())
                 discovery[section] = values
+    parameters = dict(c.get("parameters", {}))
+    unknown = set(parameters) - {"window_size", "window_step"}
+    if unknown:
+        raise ValueError("Unknown SD parameters: " + ", ".join(sorted(unknown)))
+    c["parameters"] = dict(dict(window_size=1000, window_step=500), **parameters)
+    for key, value in c["parameters"].items():
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise ValueError("parameters." + key + " must be a positive integer")
+    if c.get("discovery", {}).get("enabled") and not c.get("shared_preprocess") and not c.get("shared_preprocess_config"):
+        if not c.get("reference_lengths"):
+            raise ValueError("Set reference_lengths to shared preprocess/01_preproc/reference.lengths.tsv")
+        c["reference_lengths"] = str(Path(c["reference_lengths"]).expanduser().resolve())
+    if c.get("shared_preprocess_config"):
+        from shared_preprocessing import load_shared_spec
+        if c.get("shared_preprocess") or c.get("shared_pairwise_config") or c.get("bubble_preprocess"):
+            raise ValueError("Use shared_preprocess_config alone for automatic graph preprocessing")
+        configfile = Path(c["shared_preprocess_config"]).expanduser()
+        if not configfile.is_absolute():
+            configfile = Path(here) / configfile
+        workflow = Path(here).parents[1] / "graph_preparation/Snakefile"
+        plan, sources = load_shared_spec(configfile, workflow)
+        if set(c.get("samples", [])) != {s["sample"] for s in plan["samples"]}:
+            raise ValueError("SD samples must match the shared preprocessing sample table")
+        if set(c.get("reference_samples", [])) != {s["sample"] for s in plan["samples"] if s["role"] == "reference"}:
+            raise ValueError("SD reference_samples must match the shared preprocessing reference")
+        c["shared_preprocess_config"] = str(configfile.resolve())
+        c["shared_plan"] = plan
+        c["shared_dependencies"] = sources
+        c["shared_workflow"] = str(workflow)
+        pre = Path(plan["output_dir"]) / "preprocess/01_preproc"
+        c["reference_lengths"] = str(pre / "reference.lengths.tsv")
+        c["pair_roots"] = [str(Path(plan["output_dir"]) / "pairwise/region_pairs_by_sample")]
+        c["cor_name_files"] = [str(pre / "cor_name.bed")]
+        c["shared_sample_keys"] = {s["sample"]: s["w_name"] for s in plan["samples"]}
+        if c.get("discovery", {}).get("enabled"):
+            legacy = c["discovery"]["config"]
+            legacy["chromosomes"] = [v["chrom"] for v in plan["chromosomes"]]
+            legacy["sample_list"] = str(Path(c["outdir"]).resolve() / "shared.samples.tsv")
+            legacy["vcf"] = str(pre / "vcf/input.vcf.gz")
     required=['outdir','cohort','run','fasta_dir','samples','pair_roots','region_root','reference_samples','tool_bin']
     absent=[k for k in required if k not in c]
     if absent: raise ValueError('Supply --configfile; missing '+', '.join(absent))
@@ -56,7 +97,9 @@ def load_config(config, here):
     if not c['reference_samples'] or not set(c['reference_samples'])<=set(samples): raise ValueError('Explicit reference_samples must occur in samples')
     if c.get("shared_preprocess") and c.get("shared_pairwise_config"):
         raise ValueError("Use shared_preprocess or shared_pairwise_config, not both")
-    if c.get("shared_preprocess"):
+    if c.get("shared_preprocess_config"):
+        pass  # Paths come from the shared YAML, including on a fresh run.
+    elif c.get("shared_preprocess"):
         c["pair_roots"] = [str(Path(c["outdir"]) / "shared_preprocess/pairwise/region_pairs_by_sample")]
     elif c.get("shared_pairwise_config"):
         spec = Path(c["shared_pairwise_config"]).expanduser().resolve(strict=True)

@@ -117,7 +117,7 @@ snakemake -s Snakefile --configfile config.yaml --cores 32 \
   → 初始 BUB → 坐标细化 → GFA → 各样本路径
   → 路径整合 → 分解/过滤 → 小窗口 STA.END + 大窗口 lar.STA
   → 非重复路径过滤 → dup处理/过滤
-  → block / chain250 → 每窗口三个 index
+  → block / chain → 每窗口三个 index
 
 各样本路径的 PATH ERROR 日志
   → ERROR.AL → refine重提取/扩展 → 同样的路径及dup处理 → block/index
@@ -150,11 +150,10 @@ main + refine的每窗口index
 
 分析脚本随包放在 `vendor/` 和 `scripts/`。核心脚本沿用原实现；配置层移除了机器路径、固定队列、固定染色体和固定样本分母，并补齐无目标/全过滤空分支的合法输入输出。非空分支仍调用原分析步骤。可核对来源和文件哈希的记录为 `provenance.json`。
 
-- `parameters.block_algorithm: chain250` 使用原 chain250 实现；`legacy` 使用原普通 block 实现。不要把 block_size 改成250来代替 max_chain_span。
+- `parameters.block_algorithm: chain` 使用原 chain 实现；`legacy` 使用原普通 block 实现。不要把 block_size 改成250来代替 max_chain_span。
 - `main_edge_frequency`、`main_small_frequency`、`main_split_frequency`、`main_large_frequency` 和 refine 对应参数分开配置；不会把所有 `--f` 混成一个参数。
 - `path_merge` 必须等于 `block_size`，默认1000；`block_frequency` 默认23。样本数改变时需由使用者确认频率阈值，流程不猜测新的阈值。
 - 原 chr12 bucket 特例改为 `bucket_chromosomes` 显式列表，默认不启用；原 chr16/chr22 专用候选文件不再隐式覆盖输入。
-- 原 chrX 样本计数异常值过滤通过 `sex_chromosomes` 指定适用染色体，默认 `[chrX]` 保留原行为；改名时更新此列表，`[]` 明确关闭。过滤公式不变。
 - 原小/大窗口脚本中的随机选择与现有特殊处理保持原样，未新增随机种子或更换聚类算法。
 - 此包保留正常构建脚本版本。原记录中 not_in_merged 分片和旧 cor.map 的历史专项修复没有自动插入正常 DAG；需要复现专项回补时使用上级目录保留的历史工作流。正常脚本仍含原记录中已知的 not_in_merged 分片行为，不能用本包的打包验证替代大 parent 的缺窗审计。
 

@@ -42,6 +42,21 @@ with gzip.open(source['ref_te'],'rt') if source['ref_te'].endswith('.gz') else o
             if line.strip() and not line.startswith('#'):
                 contig, sep, annotation = line.partition('\t')
                 f.write(reference_names.get(contig, contig) + sep + annotation)
+# Normalize reference contig names to the graph paths used by TE annotations.
+mask = work / 'reference.mask.bed'
+with mask.open('w') as out:
+    if source.get('mask'):
+        with open(source['mask']) as inp:
+            for number, line in enumerate(inp, 1):
+                if not line.strip() or line.startswith('#'):
+                    continue
+                fields = line.split()
+                if len(fields) != 3:
+                    raise ValueError(f'mask:{number}: expected chromosome, start, end')
+                chrom, start, end = fields
+                if int(start) < 0 or int(end) <= int(start):
+                    raise ValueError(f'mask:{number}: invalid interval')
+                out.write(f"{reference_names.get(chrom, chrom)}\t{start}\t{end}\n")
 missing = []
 for entry in graph.get('sample_beds', []):
     walk = Path(graph['coordinate_root'])/'Wpath'/entry['sample']/(entry['sample_key']+'_'+entry['chrom']+'.W')
@@ -74,6 +89,10 @@ else:
     data_dir = fasta.parent
 cfg.pop('pairwise', None)
 vendor = Path(__file__).resolve().parents[1] / 'vendor'
+# Internal defaults for the original annotation scripts.
+legacy_defaults = dict(name=Path(source['graph']).parent.name, threads=30,
+                       reg='all', dup_coordinates='contig')
+cfg['legacy'] = {**legacy_defaults, **cfg.get('legacy', {})}
 cfg['legacy'].update(script_dir=str(vendor / 'sd_helpers'),
                      te_scripts=str(vendor / 'te_helpers'),
                      graph_te_script=str(vendor / 'te_extract/graph_TE_addDEL_panTE.py'),
@@ -81,10 +100,13 @@ cfg['legacy'].update(script_dir=str(vendor / 'sd_helpers'),
 cfg['legacy'].update(candi_dir=str(pre.parent), base_dir=str(work/'legacy'),
                      data_dir=str(data_dir), sam_list=str(work/'samlis.txt'),
                      chromosomes=chroms, reg='all', RM=str(reference), TRF=source['ref_trf'],
-                     cen=source['cen'], acro=source['acro'], graph_anchor=str(flat),
+                     cen=str(mask), acro=str(mask), graph_anchor=str(flat),
                      dup_file=source['dup_add'], dup_te=source['dup_te'])
+parent_defaults = dict(python='python3', rscript='Rscript', feature_threads=2)
+cfg['parent'] = {**parent_defaults, **cfg.get('parent', {})}
 cfg['parent'].update(output_dir=str(work/'parent'), cor_name=str(pre/'cor_name.bed'),
                      dup_regions_in=source['dup_parent'])
+cfg.setdefault('nonref', {})
 cfg['nonref'].update(output_dir=str(work/'nonref'), pair_root=source['pair_root'],
                       cor_name_files=[str(pre/'cor_name.bed')],
                       source_graph_regions=str(pre/'conti_path/al.can.pos.ori'))

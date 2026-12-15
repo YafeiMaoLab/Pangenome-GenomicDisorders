@@ -125,7 +125,7 @@
     "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/sim_reg_intte.py",
     "source_sha256": "98fc19f411d01eadb282e88543066d65948f00088c869e60a48be4e044af16f8",
     "changes": [
-      "Make the existing chrX sample-count outlier guard selectable via --sex-chromosomes; filter body and default chrX behavior unchanged."
+      "Keep the original chrX sample-count outlier guard; no configurable chromosome selector."
     ],
     "packaged_sha256": "5c5bcfb63bae1842215f329d4320a24922adb3c458093c6fbabe77490d0bfcd3",
     "expected_source_only_changes_verified": true,
@@ -165,7 +165,7 @@
     "expected_source_only_changes_verified": true,
     "byte_identical": true
   },
-  "scripts/run_chain250_last.py": {
+  "scripts/run_chain_last.py": {
     "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/run_chain250_last.py",
     "source_sha256": "14f334ec55a91a9cd405817479e2a3897669c335c72dcc703a52b237baada6af",
     "changes": [],
@@ -173,7 +173,7 @@
     "expected_source_only_changes_verified": true,
     "byte_identical": true
   },
-  "scripts/para_pa_n_sub_filter_refine_chain250.py": {
+  "scripts/para_pa_n_sub_filter_refine_chain.py": {
     "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/para_pa_n_sub_filter_refine_chain250.py",
     "source_sha256": "f2a0858e01ee63dde2d332b9497e62bc4e3098841717f831bad2c11b2d8f16ca",
     "changes": [],

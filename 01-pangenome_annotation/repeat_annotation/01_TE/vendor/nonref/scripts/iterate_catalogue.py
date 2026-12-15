@@ -4,11 +4,17 @@ import argparse
 import csv
 import json
 import logging
+import os
+from fractions import Fraction
 from collections import defaultdict
 from pathlib import Path
 
-from nonref_pairwise_coverage import Index, integer
+from nonref_pairwise_coverage import Index, integer, merge
 from nonref_target_workflow import pair_key
+
+
+def union_bp(intervals):
+    return sum(end - start for start, end in merge(intervals))
 
 
 def bed(path):
@@ -32,6 +38,9 @@ def region(row):
 def build(spec, out):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=False)
+    thresholds = spec.get('thresholds', {})
+    min_bp = int(os.getenv('TE_NONREF_MIN_OVERLAP_BP', thresholds.get('nonref_min_overlap_bp', 5)))
+    coverage = Fraction(os.getenv('TE_NONREF_MIN_COVERAGE', str(thresholds.get('nonref_min_coverage', 0.10))))
     order = spec['source_samples']
     if not order or len(order) != len(set(order)):
         raise ValueError('Need a unique nonempty source order')
@@ -63,7 +72,8 @@ def build(spec, out):
         audit.writerow(['target_sample','target_contig','target_ID','source_unique_ID',
                         'source_region','mapping_mode','representative_region','anchor_chr',
                         'anchor_start','anchor_end','sim','anno','target_fragment_start',
-                        'target_fragment_end','legacy_overlap_bp'])
+                        'target_fragment_end','fragment_overlap_bp','overlap_union_bp',
+                        'candidate_union_bp','candidate_coverage','passes_thresholds'])
         decisions = csv.writer(gf, delimiter='\t')
         decisions.writerow(['sample','contig','ID','action'])
         rounds = csv.writer(rf, delimiter='\t')
@@ -72,11 +82,13 @@ def build(spec, out):
             groups = set()
             entries = defaultdict(list)
             new_regions = defaultdict(set)
+            fragments = defaultdict(list)
             for row, s, e in bed(root/sample/'nonref_candidate.bed'):
                 group = (row[0], row[11])
                 groups.add(group)
                 new_regions[group].add(region(row))
                 if e > s:
+                    fragments[group].append((s, e))
                     entries[row[0]].append((s, e, (row[0], row[11], s, e)))
             indexes = {chrom: Index(vals) for chrom, vals in entries.items()}
             associated = set()
@@ -108,9 +120,9 @@ def build(spec, out):
                         if idx is None:
                             continue
                         for tc, ti, ts, te in idx.hits(s, e):
-                            overlap = min(te, e)-max(ts, s)+1
-                            if overlap >= 5:
-                                hits[key].add((tc, ti, ts, te, row[0], s, e, row[6], row[7], overlap))
+                            overlap = min(te, e) - max(ts, s)
+                            hits[key].add((tc, ti, ts, te, row[0], s, e, row[6], row[7], overlap))
+                pairs = defaultdict(list)
                 for source_region, source_ids in active_regions.items():
                     if source_region in direct:
                         mappings = [(source_region, 'DIRECT')]
@@ -120,11 +132,19 @@ def build(spec, out):
                         mappings = []
                     for mapping_key, mode in mappings:
                         for tc, ti, ts, te, ac, s, e, sim, anno, overlap in sorted(hits.get(mapping_key, ())):
-                            associated.add((tc, ti))
                             for uid in sorted(source_ids):
-                                audit.writerow([sample,tc,ti,uid,source_region,mode,
-                                                mapping_key if mode != 'DIRECT' else '',
-                                                ac,s,e,sim,anno,ts,te,overlap])
+                                pairs[tc, ti, uid].append((source_region, mode,
+                                    mapping_key if mode != 'DIRECT' else '', ac, s, e, sim, anno, ts, te, overlap))
+                # One existing anchor must satisfy both cutoffs on its own.
+                lengths = {group: union_bp(spans) for group, spans in fragments.items()}
+                for (tc, ti, uid), evidence in sorted(pairs.items()):
+                    bp = union_bp((max(hit[4], hit[8]), min(hit[5], hit[9])) for hit in evidence)
+                    length = lengths[tc, ti]
+                    passed = bp >= min_bp and bp * coverage.denominator >= length * coverage.numerator
+                    if passed:
+                        associated.add((tc, ti))
+                    for hit in evidence:
+                        audit.writerow([sample, tc, ti, uid, *hit, bp, length, f'{bp/length:.8f}', int(passed)])
             # Only previous samples can exclude this sample. Add in a batch.
             additions = groups-associated
             for chrom, ident in sorted(groups):
@@ -156,7 +176,8 @@ def build(spec, out):
     (out/'complete.json').write_text(json.dumps(dict(
         method='sequential-anchor-association',backfill_policy=policy,source_TE_IDs=len(kept),
         sample_order=order,identity='sample::contig::ID',
-        overlap='positive BED intersection and min(end)-max(start)+1 >=5'),indent=2))
+        overlap='one source ID vs candidate fragment union (half-open BED)',
+        nonref_min_overlap_bp=min_bp, nonref_min_coverage=float(coverage)),indent=2))
 
 
 if __name__ == '__main__':

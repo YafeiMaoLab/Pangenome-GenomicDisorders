@@ -15,6 +15,18 @@ def prepare(config_path, destination):
     dest = Path(destination).resolve(); dest.mkdir(parents=True, exist_ok=True)
     package = Path(__file__).resolve().parents[1]
     vendor = package / 'vendor'
+    thresholds = dict(min_score=0.8, min_length_ratio=0.8,
+                      nonref_min_overlap_bp=5, nonref_min_coverage=0.10)
+    supplied = cfg.get('thresholds', {})
+    if not isinstance(supplied, dict) or supplied.keys() - thresholds.keys():
+        raise ValueError(f'Invalid TE thresholds: {supplied}')
+    thresholds.update(supplied)
+    for key, value in thresholds.items():
+        if key.endswith('_bp'):
+            if type(value) is not int or value < 1:
+                raise ValueError(f'thresholds.{key} must be a positive integer')
+        elif type(value) not in (int, float) or not 0 <= value <= 1:
+            raise ValueError(f'thresholds.{key} must be between 0 and 1')
     c = cfg['legacy'].copy()
     for key in ('base_dir','candi_dir','script_dir','data_dir'):
         c[key] = str(Path(c[key]).expanduser().resolve()) + '/'
@@ -72,7 +84,7 @@ def prepare(config_path, destination):
         targets=products[i]
         # Side products need producer aliases so child Snakemake can target them.
         if i == 0:
-            targets=[te+'pre_data/gene_path/output/spli.'+s+'_spli.OK' for s in lines]+[te+x+'/RM.OK' for x in chromosomes]
+            targets=products[i]
         elif i == 1: targets=[te+'01_refine_data/'+s+'/combine.OK' for s in lines]
         elif i == 4:
             marker = '"{base_dir}02_index_construction/TE_div/01_refine_data/{line}/gene_pair.OK"'
@@ -172,6 +184,17 @@ def prepare(config_path, destination):
                 shell_lines[calc-1],shell_lines[calc] = shell_lines[calc],shell_lines[calc-1]
                 chunk = ''.join(shell_lines)
                 text = text[:rm_start]+chunk+text[rm_stop:]
+                orient = package / 'scripts/te_orientation.py'
+                text = text.replace('rules.gene_refine_RM_bed.output',
+                                    'rules.gene_refine_RM_bed.output,\n\t\torientation="' + str(orient) + '"')
+                text = text.replace('data2<-fread("not_refine.bed")','data2<-fread("oriented_ref.bed")')
+                hook = 'python3 "{input.orientation}" "' + str(c['graph_anchor']) + '" "$NAME#" not_refine.bed oriented_ref.bed --reference-lengths "' + str(Path(c['candi_dir'])/'01_preproc/reference.lengths.tsv') + '"'
+                marker = "Rscript -e '\nlibrary(data.table)\ndata<-fread(\"rm.TE\")"
+                if marker not in text:
+                    raise ValueError("Missing REF strand conversion step")
+                text = text.replace(marker, hook + "\n\t\t" + marker)
+                text = text.replace('if [ ! -f "RM_TE_fixed.bed" ]; then',
+                                    'if [ ! -f "RM_TE_fixed.bed" ] || [ "{input.orientation}" -nt RM_TE_fixed.bed ] || [ ! -f oriented_ref.bed ]; then')
                 combine = stage_sample+'combine.OK"'
                 text = text.replace(combine, combine+',\n\t\t'+stage_sample+'RM_TE_fixed.bed"',1)
                 text = text.replace('then\ntouch combine.OK\nelse',
@@ -187,8 +210,9 @@ def prepare(config_path, destination):
         stages.append(dict(name=step.replace('.','_'),snakefile=str(folder/'Snakefile'),config=str(folder/'config.yaml'),targets=targets,outputs=products[i]))
     # Parent and nonref are independent child namespaces; their eager input checks run only after predecessors.
     parent=cfg['parent'].copy(); parent.update(te_root=te,reference_bed=te+'pre_data/RM_TE_final.bed',sam_list=c['sam_list'],samples=samples,original_feature_r=str(vendor/'nonref/scripts/reference_feature_by_contig.r'))
-    population=[s for s in samples if s not in cfg['nonref'].get('exclude_population_targets', ['GRCh38','CHM13'])]
-    nonref=cfg['nonref'].copy(); nonref.update(nonref_root=parent['output_dir'],refine_root=te+'01_refine_data',reference_bed=parent['reference_bed'],source_samples=population,target_samples=population,chm13_iter=te+'01_refine_data/'+refs[0]+'/'+refs[0]+'.sim.iter.END',chm13_sample=refs[0])
+    population=[s for s in samples if s not in cfg['nonref'].get('exclude_population_targets', [])]
+    nonref=cfg['nonref'].copy(); nonref.update(nonref_root=parent['output_dir'],refine_root=te+'01_refine_data',reference_bed=parent['reference_bed'],source_samples=population,target_samples=population,reference_iter=te+'01_refine_data/'+refs[0]+'/'+refs[0]+'.sim.iter.END',reference_sample=refs[0])
+    parent['thresholds'] = nonref['thresholds'] = thresholds
     nonref['pair_file'] = te+'2_PATH_SPLIT/high_sim_pairs.csv'
     if 'pairwise' in cfg:
         pair = cfg['pairwise'].copy()
@@ -224,6 +248,15 @@ def prepare(config_path, destination):
             del argv[resource_index:resource_index+3]
         Path(argv[6]).mkdir(parents=True,exist_ok=True)
         inputs=list(dict.fromkeys(previous+[stage['snakefile'],stage['config']]))
+        if stage['name'] in ('06_parent','07_nonref'):
+            inputs.extend([str(vendor/'nonref/scripts/nonref_feature_all.r'),
+                           str(package/'scripts/decision_evidence.py')])
+        if stage['name'] in ('02_refine_TE', '06_parent', '07_nonref'):
+            inputs.append(str(package/'scripts/te_orientation.py'))
+        if stage['name']=='07_nonref':
+            inputs.append(str(vendor/'nonref/scripts/annotation_backfill.py'))
+        if stage['name']=='06_parent':
+            inputs.append(str(vendor/'parent/scripts/extract_nonref_contig.py'))
         # Stages 02 and 03 own their scientific files in the child DAG. The outer
         # scheduler must not remove them on a failed completeness check.
         tracked = stage['outputs']

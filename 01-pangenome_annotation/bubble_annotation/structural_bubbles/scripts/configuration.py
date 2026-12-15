@@ -8,7 +8,7 @@ IDENTIFIER = re.compile(r'^[A-Za-z0-9_.-]+$')
 DEFAULTS = dict(main_edge_frequency=6, main_small_frequency=23, main_split_frequency=6,
                 main_large_frequency=23, refine_edge_frequency=6, refine_small_frequency=6,
                 refine_split_frequency=6, refine_large_frequency=23, block_frequency=23,
-                path_merge=1000, block_size=1000, block_algorithm='chain250', max_chain_span=250,
+                path_merge=1000, block_size=1000, block_algorithm='chain', max_chain_span=250,
                 bubble_refine_c=100, high_frequency_p=5, window_size=1000, window_step=500)
 
 
@@ -38,14 +38,32 @@ def table(path, required):
     return rows
 
 
+def normalize_mask_input(raw):
+    """Use inputs.mask, accepting the previous centromeres spelling."""
+    if not isinstance(raw, dict):
+        return raw
+    raw = dict(raw)
+    if not isinstance(raw.get('inputs', {}), dict):
+        return raw
+    inputs = dict(raw.get('inputs', {}))
+    if 'centromeres' in inputs:
+        old = inputs.pop('centromeres')
+        if 'mask' in inputs and inputs['mask'] != old:
+            raise ValueError('Specify inputs.mask only; conflicting inputs.centromeres')
+        inputs.setdefault('mask', old)
+    raw['inputs'] = inputs
+    return raw
+
+
 def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False):
+    raw = normalize_mask_input(raw)
     if not isinstance(raw,dict):
         raise ValueError('Configuration YAML must contain a mapping')
     base, package = Path(base), Path(package)
-    unknown = set(raw)-{'dataset','output_dir','reference','inputs','parameters','threads','refine','index','execution','bucket_chromosomes','sex_chromosomes'}
+    unknown = set(raw)-{'dataset','output_dir','reference','inputs','parameters','threads','refine','index','execution','bucket_chromosomes'}
     if unknown:
         raise ValueError('Unknown config keys: '+', '.join(sorted(unknown)))
-    sections = dict(reference={'name','haplotype'},inputs={'graph_gfa','graph_gfab','samples','chromosomes','windows','candidates','centromeres'},
+    sections = dict(reference={'name','haplotype'},inputs={'graph_gfa','graph_gfab','samples','chromosomes','windows','reference_lengths','candidates','mask'},
                     threads={'paths','filter','downstream','refine','blocks','preprocess_alignment','preprocess_orientation'},refine={'enabled'},
                     index={'sample_denominator'},execution={'python','Rscript','gfabase','bcftools'})
     for section,allowed in sections.items():
@@ -62,9 +80,11 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
     if not cfg['reference']['haplotype'].isdigit():
         raise ValueError('reference.haplotype must be a nonnegative integer')
     inputs = raw.get('inputs',{})
-    for key in ('samples','chromosomes','windows','candidates'):
+    for key in ('samples','chromosomes','candidates'):
         if not inputs.get(key):
             raise ValueError('Missing inputs.'+key)
+    if not inputs.get('windows') and not inputs.get('reference_lengths'):
+        raise ValueError('Supply inputs.windows or inputs.reference_lengths')
     if bool(inputs.get('graph_gfa')) == bool(inputs.get('graph_gfab')):
         raise ValueError('Set exactly one of inputs.graph_gfa and inputs.graph_gfab')
     cfg['inputs'] = {k:resolve(v,base) if v is not None else None for k,v in inputs.items()}
@@ -119,8 +139,8 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
         raise ValueError('Unknown parameters: '+', '.join(sorted(extra)))
     for key,value in cfg['parameters'].items():
         if key == 'block_algorithm':
-            if value not in ('legacy','chain250'):
-                raise ValueError('block_algorithm must be legacy or chain250')
+            if value not in ('legacy','chain'):
+                raise ValueError('block_algorithm must be legacy or chain')
         elif not isinstance(value,int) or isinstance(value,bool) or value < (0 if key.endswith('_frequency') else 1):
             raise ValueError('parameters.'+key+' must be '+('a nonnegative' if key.endswith('_frequency') else 'a positive')+' integer')
     if cfg['parameters']['path_merge'] != cfg['parameters']['block_size']:
@@ -133,7 +153,6 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
         raise ValueError('refine.enabled must be true or false')
     cfg['execution'] = dict(dict(python='python',Rscript='Rscript',gfabase='gfabase',bcftools='bcftools'),**raw.get('execution',{}))
     cfg['bucket_chromosomes'] = list(raw.get('bucket_chromosomes',[]))
-    cfg['sex_chromosomes'] = [require_id(c,'sex_chromosomes') for c in raw.get('sex_chromosomes',['chrX'])]
     sample_manifest = Path(cfg['inputs']['samples'])
     chrom_manifest = Path(cfg['inputs']['chromosomes'])
     samples = _rows[0] if _rows is not None else table(sample_manifest,['sample','role','w_name','regions','w_path'])
@@ -195,7 +214,7 @@ def staged_files(cfg):
     pre=Path(cfg['output_dir'])/'work/01_preproc'
     return dict(
         samples=str(pre/'samples.lis'), names=str(pre/'cor_name.bed'), windows=str(pre/'cor_window.bed'),
-        candidates=str(pre/'conti_path/al.can.pos.ori'),centromeres=str(pre/'centromeres.bed'),
+        candidates=str(pre/'conti_path/al.can.pos.ori'),centromeres=str(pre/'mask.bed'),
         regions=[str(pre/'Wpath'/r['sample']/'temp') for r in cfg['samples']],
         wpaths=[str(pre/'Wpath'/r['sample']/(r['w_name']+'_'+c['chrom']+'.W')) for r in cfg['samples'] for c in cfg['chromosomes']],
         nodes=[str(pre/'spli_reg'/(c['chrom']+'.posCHM.txt')) for c in cfg['chromosomes']],
@@ -221,7 +240,7 @@ def prepare(cfg):
             raise ValueError('Missing input: '+path)
     out=Path(cfg['output_dir'])
     identity = dict(dataset=cfg['dataset'],reference=cfg['reference'],parameters=cfg['parameters'],
-                    index=cfg['index'],refine=cfg['refine'],sex_chromosomes=cfg['sex_chromosomes'],
+                    index=cfg['index'],refine=cfg['refine'],
                     inputs={p:dict(size=Path(p).stat().st_size,mtime_ns=Path(p).stat().st_mtime_ns) for p in source_files(cfg)})
     state = out/'.input_identity.json'
     if state.exists() and json.loads(state.read_text()) != identity:
@@ -230,26 +249,32 @@ def prepare(cfg):
     paths=staged_files(cfg)
     ref=cfg['reference'];prefix=ref['name']+'#'+ref['haplotype']+'#'
     chroms={r['chrom'] for r in cfg['chromosomes']}
-    windows=[];seen=set()
-    for n,line in enumerate(Path(cfg['inputs']['windows']).read_text().splitlines(),1):
-        if not line.strip() or line.startswith('#'):
-            continue
-        z=line.split()
-        if len(z)<3:
-            raise ValueError(f'windows:{n}: expected at least 3 columns')
-        c=z[0][len(prefix):] if z[0].startswith(prefix) else z[0]
-        if c not in chroms:
-            continue
-        a,b=map(int,z[1:3])
-        if a<0 or b<a:
-            raise ValueError(f'windows:{n}: invalid interval')
-        z[0]=prefix+c;windows.append('\t'.join(z));seen.add(c)
-    if chroms-seen:
-        raise ValueError('No input windows for: '+', '.join(sorted(chroms-seen)))
-    Path(paths['windows']).write_text('\n'.join(windows)+'\n')
+    if cfg['inputs'].get('reference_lengths'):
+        from generate_windows import generate_windows
+        generate_windows(cfg['inputs']['reference_lengths'], paths['windows'],
+                         cfg['parameters']['window_size'], cfg['parameters']['window_step'],
+                         chroms, regions=cfg.get('raw_inputs', {}).get('regions_bed'), prefix=prefix)
+    else:
+        windows=[];seen=set()
+        for n,line in enumerate(Path(cfg['inputs']['windows']).read_text().splitlines(),1):
+            if not line.strip() or line.startswith('#'):
+                continue
+            z=line.split()
+            if len(z)<3:
+                raise ValueError(f'windows:{n}: expected at least 3 columns')
+            c=z[0][len(prefix):] if z[0].startswith(prefix) else z[0]
+            if c not in chroms:
+                continue
+            a,b=map(int,z[1:3])
+            if a<0 or b<a:
+                raise ValueError(f'windows:{n}: invalid interval')
+            z[0]=prefix+c;windows.append('\t'.join(z));seen.add(c)
+        if chroms-seen:
+            raise ValueError('No input windows for: '+', '.join(sorted(chroms-seen)))
+        Path(paths['windows']).write_text('\n'.join(windows)+'\n')
     masks={}
-    if cfg['inputs'].get('centromeres'):
-        for n,line in enumerate(Path(cfg['inputs']['centromeres']).read_text().splitlines(),1):
+    if cfg['inputs'].get('mask'):
+        for n,line in enumerate(Path(cfg['inputs']['mask']).read_text().splitlines(),1):
             if not line.strip() or line.startswith('#'):
                 continue
             z=line.split();c=z[0][len(prefix):] if z[0].startswith(prefix) else z[0]
@@ -257,10 +282,10 @@ def prepare(cfg):
                 continue
             a,b=map(int,z[1:3])
             if c in masks or a<0 or b<=a:
-                raise ValueError('Legacy centromere interface requires exactly one valid interval per chromosome: '+c)
+                raise ValueError('Mask interface currently requires exactly one valid interval per chromosome: '+c)
             masks[c]=(a,b)
         if chroms-set(masks):
-            raise ValueError('Missing centromere interval for: '+', '.join(sorted(chroms-set(masks))))
+            raise ValueError('Missing mask interval for: '+', '.join(sorted(chroms-set(masks))))
     else:
         masks={c:(0,0) for c in chroms}
     Path(paths['centromeres']).write_text(''.join(f'{r["chrom"]}\t{masks[r["chrom"]][0]}\t{masks[r["chrom"]][1]}\n' for r in cfg['chromosomes']))
@@ -290,21 +315,36 @@ def source_files(cfg):
 
 def load_shared_config(raw, base, package):
     """Reuse completed shared preprocessing without external TSV manifests."""
+    raw = normalize_mask_input(raw)
     import copy
     base = Path(base)
-    if not raw.get('shared_preprocess'):
-        raise ValueError('Shared mode requires shared_preprocess (completed output directory)')
-    root = Path(resolve(raw['shared_preprocess'], base))
+    automatic = raw.get('shared_preprocess_config')
+    if automatic:
+        from shared_preprocessing import load_shared_spec
+        configfile = resolve(automatic, base)
+        workflow = str(Path(package).resolve().parents[1] / 'graph_preparation/Snakefile')
+        metadata, dependencies = load_shared_spec(configfile, workflow)
+        root = Path(metadata['output_dir'])
+        if raw.get('shared_preprocess') and resolve(raw['shared_preprocess'], base) != str(root):
+            raise ValueError('shared_preprocess must match upstream output_dir')
+    else:
+        if not raw.get('shared_preprocess'):
+            raise ValueError('Provide shared_preprocess_config or a completed shared_preprocess directory')
+        root = Path(resolve(raw['shared_preprocess'], base))
     manifest = root/'graph_preprocess.json'
     snapshot = root/'preprocess/raw_config.json'
-    metadata = json.loads(snapshot.read_text())
-    shared = json.loads(manifest.read_text())
+    if automatic:
+        shared = {'coordinate_root': str(root/'preprocess/01_preproc')}
+    else:
+        metadata = json.loads(snapshot.read_text())
+        shared = json.loads(manifest.read_text())
     if not shared.get('coordinate_root'):
         raise ValueError('Shared manifest has no coordinate_root')
     pre = root/'preprocess/01_preproc'
     normalized = copy.deepcopy(raw)
     normalized.pop('input_mode', None)
     normalized.pop('shared_preprocess', None)
+    normalized.pop('shared_preprocess_config', None)
     marker = normalized.pop('preprocessing_ok', None)
     if marker is not None:
         marker = resolve(marker, base)
@@ -317,7 +357,7 @@ def load_shared_config(raw, base, package):
         raise ValueError('Reference must match shared preprocessing reference')
     normalized.setdefault('dataset', metadata['dataset'])
     overrides = normalized.get('inputs', {})
-    unknown = set(overrides)-{'graph_gfa','graph_gfab','centromeres'}
+    unknown = set(overrides)-{'graph_gfa','graph_gfab','mask'}
     if unknown:
         raise ValueError('Shared inputs are automatic; unsupported overrides: '+', '.join(sorted(unknown)))
     samples = copy.deepcopy(metadata['samples'])
@@ -330,9 +370,9 @@ def load_shared_config(raw, base, package):
         row['vcf'] = str(pre/'spli_vcf'/row['chrom']/(row['chrom']+'.vcf'))
     # These provenance files replace external sample/chromosome TSV dependencies.
     inputs = dict(samples=str(snapshot), chromosomes=str(manifest),
-                  windows=str(pre/'cor_window.bed'),
+                  reference_lengths=shared.get('reference_lengths', str(pre/'reference.lengths.tsv')),
                   candidates=str(pre/'conti_path/al.can.pos.ori'),
-                  centromeres=overrides.get('centromeres', metadata.get('inputs', {}).get('centromeres')))
+                  mask=overrides.get('mask', metadata.get('inputs', {}).get('mask', metadata.get('inputs', {}).get('centromeres'))))
     if overrides.get('graph_gfa') or overrides.get('graph_gfab'):
         inputs.update({k: overrides[k] for k in ('graph_gfa','graph_gfab') if overrides.get(k)})
     else:
@@ -345,15 +385,21 @@ def load_shared_config(raw, base, package):
     cfg = load_prepared_config(normalized, base, package, (samples, chromosomes))
     cfg['input_mode'] = 'shared'
     cfg['shared_preprocess'] = str(root)
+    if automatic:
+        cfg['shared_preprocess_config'] = configfile
+        cfg['shared_workflow'] = workflow
+        cfg['shared_dependencies'] = dependencies
+        cfg['shared_plan'] = metadata
     if marker is not None:
         cfg['preprocessing_ok'] = marker
     return cfg
 
 
 def load_config(raw, base, package):
+    raw = normalize_mask_input(raw)
     if not isinstance(raw,dict):
         raise ValueError('Configuration YAML must contain a mapping')
-    mode=raw.get('input_mode','raw' if raw.get('inputs',{}).get('vcf') else 'prepared')
+    mode=raw.get('input_mode','shared' if (raw.get('shared_preprocess_config') or raw.get('shared_preprocess')) else ('raw' if raw.get('inputs',{}).get('vcf') else 'prepared'))
     if mode == 'shared':
         return load_shared_config(raw, base, package)
     if mode not in ('raw','prepared'):
@@ -365,7 +411,7 @@ def load_config(raw, base, package):
         return cfg
     base=Path(base)
     inputs=raw.get('inputs',{})
-    allowed={'graph_gfa','graph_gfab','vcf','samples','chromosomes','centromeres','regions_bed'}
+    allowed={'graph_gfa','graph_gfab','vcf','samples','chromosomes','mask','regions_bed'}
     if set(inputs)-allowed:
         raise ValueError('Unknown raw inputs: '+', '.join(sorted(set(inputs)-allowed)))
     for key in ('graph_gfa','vcf','samples','chromosomes'):
@@ -392,8 +438,8 @@ def load_config(raw, base, package):
         if any(c.isspace() for c in row['vcf_chrom']):
             raise ValueError('VCF contig names may not contain whitespace')
     normalized['inputs']=dict(samples=external['samples'],chromosomes=external['chromosomes'],
-        windows=str(pre/'cor_window.bed'),candidates=str(pre/'conti_path/al.can.pos.ori'),
-        centromeres=external.get('centromeres'))
+        reference_lengths=str(pre/'reference.lengths.tsv'),candidates=str(pre/'conti_path/al.can.pos.ori'),
+        mask=external.get('mask'))
     graph_key='graph_gfab' if external.get('graph_gfab') else 'graph_gfa'
     normalized['inputs'][graph_key]=external[graph_key]
     cfg=load_prepared_config(normalized,base,package,(samples,chromosomes),True)
@@ -414,7 +460,7 @@ def write_raw_spec(cfg):
             raise ValueError('Missing raw input: '+source)
     root=Path(cfg['output_dir'])/'preprocess';root.mkdir(parents=True,exist_ok=True)
     identity=dict(dataset=cfg['dataset'],reference=cfg['reference'],parameters=cfg['parameters'],
-        index=cfg['index'],refine=cfg['refine'],sex_chromosomes=cfg['sex_chromosomes'],
+        index=cfg['index'],refine=cfg['refine'],
         inputs={p:dict(size=Path(p).stat().st_size,mtime_ns=Path(p).stat().st_mtime_ns) for p in source_files(cfg)})
     marker=root/'.source_identity.json'
     if marker.exists() and json.loads(marker.read_text())!=identity:

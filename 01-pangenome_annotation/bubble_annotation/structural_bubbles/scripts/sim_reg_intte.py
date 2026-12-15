@@ -9,7 +9,6 @@ parser = argparse.ArgumentParser(description='Integrate the paths')
 parser.add_argument('--init', help='init region')
 parser.add_argument('--vcf', help='variants')
 parser.add_argument('--CHR', help='chromosome name')
-parser.add_argument('--sex-chromosomes', nargs='*', default=['chrX'], help='Chromosomes using the existing sample-count outlier filter')
 
 args = parser.parse_args()
 
@@ -45,7 +44,7 @@ init_border = init_border.with_columns(
 
 
 df.columns = ["idx", "region", "sample"]
-if CHR in args.sex_chromosomes:
+if CHR == 'chrX':
     cnt_df = df.group_by("sample").agg(pl.count().alias("row_count"))
     q1 = cnt_df["row_count"].quantile(0.25)
     q3 = cnt_df["row_count"].quantile(0.75)

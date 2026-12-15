@@ -76,5 +76,10 @@
       "script_dir": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom",
       "kmer_db_dir": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/seg_homo/DB"
     }
-  }
+  },
+  "parameters": {
+    "window_size": 1000,
+    "window_step": 500
+  },
+  "shared_preprocess_config": "../../graph_preparation/config.example.yaml"
 }

@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Audit fast-pass anchors without annotation; append verified RM groups to a new clean."""
+"""Audit selected calls and project missing REF and SAMPLE groups before refinement."""
 import argparse
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from te_orientation import Paths, strand
 import csv
 import gzip
 import json
 import math
+import os
 import subprocess
 from collections import Counter, defaultdict
-from pathlib import Path
 
 from nonref_pairwise_coverage import Index, merge
 
@@ -15,17 +19,21 @@ STATUS_FIELDS = ['ID','annotation_check','fast_pass','anchor_count',
                  'annotated_anchor_count','missing_anchor_count','needs_annotation_backfill']
 QUEUE_FIELDS = ['source_ID','source_region','target_sample','target_chr','target_start',
                 'target_end','sim','anno','score','len_ratio']
-PROVENANCE_FIELDS = ['source_sample','source_contig','source_original_ID','source_block_index',
-    'source_TE_block_count','source_start','source_end','source_block_bp','source_name',
+PROVENANCE_FIELDS = ['source_sample','source_contig','source_original_ID','source_fragment_index',
+    'source_TE_fragment_count','source_start','source_end','source_fragment_bp','source_name',
     'source_strand','source_class','source_family','source_annotation_origin',
     'source_annotation_ID','source_divergence','target_name','target_strand','target_class',
-    'target_family','target_block_bp','target_annotation_origin','target_strand_basis',
+    'target_family','target_fragment_bp','target_annotation_origin','target_strand_basis',
     'mapping_origin','representative_regions']
 
 
+MIN_SCORE = float(os.getenv('TE_MIN_SCORE', '0.8'))
+MIN_RATIO = float(os.getenv('TE_MIN_LENGTH_RATIO', '0.8'))
+COMPARISON_BP = 5
+
 def is_fast(r):
     score, ratio = float(r['score']), float(r['len_ratio'])
-    return math.isfinite(score) and math.isfinite(ratio) and score>=.8 and ratio>=.8
+    return math.isfinite(score) and math.isfinite(ratio) and score>=MIN_SCORE and ratio>=MIN_RATIO
 
 
 def read(path):
@@ -48,6 +56,7 @@ def anchor_key(r, linked=False):
 
 
 def enrich_queue(queue, source_bed, mapping_audit, output):
+    paths = Paths(Path(queue).resolve().parents[3] / 'graph_anchor')
     rows=list(read(queue))
     needed={r['source_ID'] for r in rows}
     meta=defaultdict(list)
@@ -79,19 +88,20 @@ def enrich_queue(queue, source_bed, mapping_audit, output):
                 direct=any(a['status']=='DIRECT' for a in evidence)
                 reps=sorted({a['representative_region'] for a in evidence
                     if a['status']=='VIA_REPRESENTATIVE' and a['representative_region']})
+                orientation = paths.anchor(q)
                 extra=dict(source_sample=parts[0],source_contig=r[0],source_original_ID=parts[2],
-                    source_block_index=index,source_TE_block_count=len(meta[uid]),source_start=s,
-                    source_end=e,source_block_bp=e-s,source_name=r[3],source_strand=r[5],
+                    source_fragment_index=index,source_TE_fragment_count=len(meta[uid]),source_start=s,
+                    source_end=e,source_fragment_bp=e-s,source_name=r[3],source_strand=r[5],
                     source_class=r[6],source_family=r[7],source_annotation_origin=r[10],
                     source_annotation_ID=r[9],source_divergence=r[8],target_name=r[3],
-                    target_strand=r[5],target_class=r[6],target_family=r[7],
-                    target_block_bp=number(q['target_end'])-number(q['target_start']),
+                    target_strand=strand(r[5], orientation),target_class=r[6],target_family=r[7],
+                    target_fragment_bp=number(q['target_end'])-number(q['target_start']),
                     target_annotation_origin='SOURCE_TRANSFER',
-                    target_strand_basis='SOURCE_STRAND_REUSED_MAPPING_ORIENTATION_UNCHECKED',
+                    target_strand_basis='ACTUAL_PATHS_' + orientation,
                     mapping_origin='DIRECT' if direct else 'VIA_REPRESENTATIVE' if reps else 'UNAVAILABLE',
                     representative_regions='|'.join(reps))
                 w.writerow({**{k:q[k] for k in QUEUE_FIELDS},**extra});count+=1
-            if not matched:raise ValueError('Missing original source block: '+uid+' '+q['source_region'])
+            if not matched:raise ValueError('Missing original source fragment: '+uid+' '+q['source_region'])
     return count
 
 
@@ -102,17 +112,13 @@ def audit(feature, sample, output, source_bed=None, mapping_audit=None):
     for r in read(feature/'anchor_links.tsv'):
         key = anchor_key(r)
         if key[3] >= 0 and key[4] > key[3]: anchors[r['source_ID']][key] = r
-    contig_metrics = None
-    if (feature/'TE_status.per_contig.tsv').is_file():
-        contig_metrics = {}
-        for r in read(feature/'TE_status.per_contig.tsv'):
-            key = (r['ID'], r['target_contig'])
-            if key in contig_metrics: raise ValueError('Duplicate contig feature key')
-            contig_metrics[key] = {k:r[k] for k in ('score','len_ratio','reason')}
     linked = set()
     for r in read(feature/'annotation_links.tsv'):
-        # The original R already applied positive intersection and +1 >=5.
+        # The original R already applied positive intersection and the configured overlap threshold.
         linked.add(anchor_key(r,True))
+    # Preserve the selected decision branch and its actual annotation comparisons.
+    from decision_evidence import save_decision_evidence
+    save_decision_evidence(feature, out)
     counts = Counter(); regions = set(); group_seen = set()
     with gzip.open(out/'TE_annotation_status.tsv.gz','wt',newline='') as sf, \
             gzip.open(out/'backfill_anchors.tsv.gz','wt',newline='') as qf:
@@ -126,9 +132,9 @@ def audit(feature, sample, output, source_bed=None, mapping_audit=None):
             except (ValueError,KeyError): raise ValueError('Missing/invalid feature score or len_ratio')
             if fast and r['reason'] != 'SCORE_AND_LENGTH_PASS':
                 # R tests full precision before fwrite rounds the displayed metrics.
-                # Preserve its decision when a failed threshold prints exactly 0.8.
-                if any(math.isclose(float(r[k]), .8, rel_tol=0, abs_tol=1e-14)
-                       for k in ('score', 'len_ratio')):
+                # Preserve its decision when a failed threshold prints exactly at the cutoff.
+                if any(math.isclose(float(r[k]), limit, rel_tol=0, abs_tol=1e-14)
+                       for k, limit in [('score', MIN_SCORE), ('len_ratio', MIN_RATIO)]):
                     fast = False
                     counts['threshold_rounding_preserved_original_reason'] += 1
                 else:
@@ -138,12 +144,11 @@ def audit(feature, sample, output, source_bed=None, mapping_audit=None):
             hit = len(aa)-len(missing)
             status = ('NO_VALID_ANCHOR' if not aa else 'NO_TARGET_ANNOTATION' if not hit
                       else 'PARTIAL_TARGET_ANNOTATION' if missing else 'TARGET_ANNOTATION_LINKED')
-            eligible = []
-            for a in missing:
-                evidence = r if contig_metrics is None else contig_metrics.get((uid,a['target_chr']))
-                if evidence is None: raise ValueError('Anchor lacks contig feature evidence')
-                if is_fast(evidence) and evidence['reason']=='SCORE_AND_LENGTH_PASS':
-                    eligible.append((a,evidence))
+            # A physical overlap can be an unrelated repeat. Follow the selected
+            # decision even when annotation_links contains such intersections.
+            eligible = [(a, r) for a in aa.values()
+                        if r['reason'] == 'SCORE_AND_LENGTH_PASS' and not r['best_target_ID']
+                        and a['target_chr'] == r['target_contig']]
             needs = bool(eligible)
             sw.writerow(dict(ID=uid,annotation_check=status,fast_pass=int(fast),
                 anchor_count=len(aa),annotated_anchor_count=hit,missing_anchor_count=len(missing),
@@ -172,86 +177,131 @@ def audit(feature, sample, output, source_bed=None, mapping_audit=None):
             source_bed,mapping_audit,enriched)
         enriched.replace(out/'backfill_anchors.tsv.gz')
     (out/'summary.json').write_text(json.dumps(dict(target_sample=sample,counts=dict(counts),
-        policy='score>=0.8 AND len_ratio>=0.8 AND valid anchor without original annotation link',
+        policy='selected score-pass anchors without a compatible best_target_ID',
         original_values_changed=False,source_annotations_included=bool(source_bed)),indent=2))
 
 
-def transfer(clean, queue, sample, output):
-    """Append complete, unambiguous projected source groups to a NEW clean."""
-    out=Path(output);out.mkdir(parents=True,exist_ok=False)
-    groups=defaultdict(list)
-    for r in read(queue):
-        if not set(PROVENANCE_FIELDS)<=set(r):raise ValueError('Need enriched queue with source annotations')
-        if r['target_sample']!=sample or not is_fast(r):raise ValueError('Invalid target/fast-pass evidence')
-        if r['target_annotation_origin']!='SOURCE_TRANSFER':raise ValueError('Unexpected annotation provenance')
-        if number(r['target_start'])<0 or number(r['target_end'])<=number(r['target_start']):
-            raise ValueError('Invalid target anchor')
-        if any(r['target_'+x]!=r['source_'+x] for x in ('name','strand','class','family')):
-            raise ValueError('Projected annotations must reuse original source fields')
-        groups[(r['source_ID'],r['target_chr'])].append(r)
-    original=defaultdict(list);max_id=0
-    with open(clean) as f:
-        for line in f:
-            if not line.strip() or line.startswith('#'):continue
-            r=line.split()
-            if len(r)!=12 or not r[11].isdigit():raise ValueError('Need 12-column clean with numeric IDs')
-            s,e=number(r[1]),number(r[2])
-            if s<0 or e<s:raise ValueError('Invalid clean interval')
-            max_id=max(max_id,int(r[11]))
-            if e>s:original[r[0]].append((s,e,r[11]))
-    indexes={c:Index(v) for c,v in original.items()}
-    added=[];extra=defaultdict(list);extra_indexes={};signatures={};audit_rows=[]
-    for (uid,chrom),raw in sorted(groups.items()):
-        dedup={tuple(r[k] for k in ('source_block_index','target_start','target_end',
-                'target_name','target_strand','target_class','target_family')):r for r in raw}
-        rows=[dedup[k] for k in sorted(dedup)]
-        counts={int(r['source_TE_block_count']) for r in rows}
-        byblock=Counter(int(r['source_block_index']) for r in rows)
-        signature=tuple(sorted((number(r['target_start']),number(r['target_end']),r['target_name'],
-            r['target_strand'],r['target_class'],r['target_family']) for r in rows))
-        signature=(chrom,signature)
-        new_id=''
-        if len(counts)!=1 or set(byblock)!=set(range(1,next(iter(counts))+1)):
-            action='REVIEW_PARTIAL_SOURCE_TE_GROUP'
-        elif any(n!=1 for n in byblock.values()):
-            action='REVIEW_MULTIPLE_TARGET_ANCHORS_PER_SOURCE_BLOCK'
-        elif any(r['target_class'] not in {'Retroposon','LTR','DNA','SINE','LINE'} for r in rows):
-            action='REVIEW_NON_TE_CLASS'
-        elif signature in signatures:
-            action='LINK_EXISTING_NEW_GROUP';new_id=signatures[signature]
-        elif any(next(idx.hits(number(r['target_start']),number(r['target_end'])),None) is not None
-                 for r in rows for idx in (indexes.get(chrom),extra_indexes.get(chrom)) if idx is not None):
-            action='REVIEW_EXISTING_CLEAN_OVERLAP'
-        else:
-            max_id+=1;new_id=str(max_id);action='ADD_COMPLETE_SOURCE_TRANSFER_GROUP'
-            signatures[signature]=new_id;added.append((new_id,rows))
-            for r in rows:extra[chrom].append((number(r['target_start']),number(r['target_end']),new_id))
-            extra_indexes[chrom]=Index(extra[chrom])
-        audit_rows.append(dict(source_ID=uid,target_sample=sample,target_chr=chrom,
-            projected_block_rows=len(rows),source_TE_block_counts='|'.join(map(str,sorted(counts))),
-            action=action,new_clean_ID=new_id))
-    with open(out/'RM_TE_clean.supplemented.bed','w') as dst,open(out/'added.bed','w') as af, \
-            gzip.open(out/'added.provenance.tsv.gz','wt',newline='') as pf:
-        w=csv.DictWriter(pf,fieldnames=QUEUE_FIELDS+PROVENANCE_FIELDS+['new_clean_ID'],delimiter='\t');w.writeheader()
-        with open(clean) as f:
-            for line in f:
-                if line.strip():dst.write(line if line.endswith('\n') else line+'\n')
-        for ident,rows in added:
-            for r in rows:
-                s,e=number(r['target_start']),number(r['target_end'])
-                # Target divergence is not measured. Original values remain in provenance.
-                fields=[r['target_chr'],str(s),str(e),r['target_name'],str(e-s),r['target_strand'],
-                    r['target_class'],r['target_family'],'-1',r['source_annotation_ID'],'SOURCE_TRANSFER',ident]
-                line='\t'.join(fields)+'\n';dst.write(line);af.write(line)
-                w.writerow({**r,'new_clean_ID':ident})
-    with open(out/'supplement_audit.tsv','w',newline='') as f:
-        w=csv.DictWriter(f,fieldnames=['source_ID','target_sample','target_chr','projected_block_rows',
-            'source_TE_block_counts','action','new_clean_ID'],delimiter='\t');w.writeheader();w.writerows(audit_rows)
-    (out/'summary.json').write_text(json.dumps(dict(target_sample=sample,method='SOURCE_TRANSFER_NO_REPEATMASKER',
-        input_clean=str(Path(clean).resolve()),queue=str(Path(queue).resolve()),added_TE_groups=len(added),
-        added_block_rows=sum(len(r) for _,r in added),original_clean_modified=False,
-        strand_policy='reuse original source strand, mapping orientation unchecked',
-        actions=dict(Counter(r['action'] for r in audit_rows))),indent=2))
+def transfer(clean, sample, output, ref_evidence, nonref_evidence, reference_bed, source_bed, anchors):
+    """Materialize selected first-round calls using only pre-refinement evidence."""
+    out = Path(output)
+    out.mkdir(parents=True, exist_ok=False)
+    paths = Paths(anchors)
+    original = defaultdict(list)
+    max_id = 0
+    with open(clean) as stream:
+        for line in stream:
+            if not line.strip() or line.startswith('#'):
+                continue
+            row = line.split()
+            if len(row) != 12 or not row[11].isdigit():
+                raise ValueError('Expected numeric sample TE_ID in 12-column clean')
+            start, end = number(row[1]), number(row[2])
+            if start < 0 or end < start:
+                raise ValueError('Invalid clean interval')
+            max_id = max(max_id, int(row[11]))
+            if end > start:
+                original[row[0]].append((start, end, row[11]))
+    # Never add projections to this index or use them to evaluate other calls.
+    indexes = {chrom: Index(rows) for chrom, rows in original.items()}
+    audit_rows = []
+    projections = []
+    fields = ['source_ID', 'target_sample', 'target_chr', 'projected_fragment_rows',
+              'source_TE_fragment_counts', 'action', 'new_clean_ID']
+    detail = ['matrix_ID', 'source_region', 'contig', 'start', 'end', 'sample_TE_ID',
+              'path_orientation', 'origin', 'overlapping_sample_TE_IDs']
+    with open(out/'RM_TE_clean.supplemented.bed', 'w') as dst, open(out/'added.bed', 'w') as added, \
+            gzip.open(out/'added.provenance.tsv.gz', 'wt', newline='') as pf:
+        with open(clean) as stream:
+            for line in stream:
+                if line.strip():
+                    dst.write(line.rstrip('\r\n') + '\n')
+        provenance = csv.DictWriter(pf, QUEUE_FIELDS + PROVENANCE_FIELDS +
+                                    ['new_clean_ID', 'path_orientation', 'overlapping_sample_TE_IDs'],
+                                    delimiter='\t')
+        provenance.writeheader()
+        for origin, evidence, bed in [('REF', ref_evidence, reference_bed),
+                                      ('SAMPLE', nonref_evidence, source_bed)]:
+            if evidence is None:
+                continue
+            evidence = Path(evidence)
+            calls = {r['ID']: r for r in read(evidence/'decision_calls.tsv.gz')
+                     if r['reason'] == 'SCORE_AND_LENGTH_PASS' and not r['best_target_ID']}
+            if not calls:
+                continue
+            fragments = defaultdict(dict)
+            counts = Counter()
+            with open(bed) as stream:
+                for line in stream:
+                    if not line.strip() or line.startswith('#'):
+                        continue
+                    r = line.split()
+                    uid = f'REF::{r[0]}::{r[9]}' if origin == 'REF' else r[11]
+                    if uid in calls:
+                        counts[uid] += 1
+                        region = f'{r[0]}:{r[1]}-{r[2]}'
+                        fragments[uid][region] = (counts[uid], r)
+            mapped = defaultdict(dict)
+            for a in read(evidence/'score_anchors.tsv.gz'):
+                uid = a['source_ID']
+                if uid not in calls or a['target_chr'] != calls[uid]['target_contig']:
+                    continue
+                start, end = number(a['target_start']), number(a['target_end'])
+                if 0 <= start < end:
+                    mapped[uid][start, end, a['source_region']] = a
+            for uid, call in sorted(calls.items()):
+                chrom = call['target_contig']
+                if call['Value'] != '1' or not is_fast(call):
+                    raise ValueError('Inconsistent score-pass decision ' + uid)
+                if not mapped[uid]:
+                    audit_rows.append([uid, sample, chrom, 0, counts[uid], 'NO_VALID_ANCHOR', ''])
+                    continue
+                max_id += 1
+                ident = str(max_id)
+                prefix, contig, te = uid.split('::')
+                matrix_id = ('REF::' + contig.rsplit('#', 1)[-1] + '::' + te
+                             if origin == 'REF' else 'SAMPLE::' + uid)
+                for (start, end, region), a in sorted(mapped[uid].items()):
+                    if region not in fragments[uid]:
+                        raise ValueError(f'Missing source fragment {uid} {region}')
+                    index, src = fragments[uid][region]
+                    direction = a.get('path_orientation') or paths.anchor(a)
+                    target_strand = strand(src[5], direction)
+                    hits = sorted(set(indexes[chrom].hits(start, end))) if chrom in indexes else []
+                    kind = origin + ('_OVERLAP' if hits else '_TRANSFER')
+                    overlaps = ';'.join(hits) or '.'
+                    row = [chrom, str(start), str(end), src[3], str(end-start), target_strand,
+                           src[6], src[7], '-1', src[9], kind, ident]
+                    line = '\t'.join(row) + '\n'
+                    dst.write(line)
+                    added.write(line)
+                    projections.append([matrix_id, region, chrom, start, end, ident, direction, kind, overlaps])
+                    record = {k: a[k] for k in ('source_ID', 'source_region', 'target_chr',
+                                                'target_start', 'target_end', 'sim', 'anno')}
+                    record.update(target_sample=sample, score=call['score'], len_ratio=call['len_ratio'],
+                                  source_sample=prefix if origin != 'REF' else contig.rsplit('#', 1)[0],
+                                  source_contig=contig, source_original_ID=te, source_fragment_index=index,
+                                  source_TE_fragment_count=counts[uid], source_start=src[1], source_end=src[2],
+                                  source_fragment_bp=int(src[2])-int(src[1]), source_name=src[3],
+                                  source_strand=src[5], source_class=src[6], source_family=src[7],
+                                  source_annotation_origin=src[10] if origin != 'REF' else 'REF',
+                                  source_annotation_ID=src[9], source_divergence=src[8], target_name=src[3],
+                                  target_strand=target_strand, target_class=src[6], target_family=src[7],
+                                  target_fragment_bp=end-start, target_annotation_origin=kind,
+                                  target_strand_basis='ACTUAL_PATHS_' + direction,
+                                  mapping_origin='SELECTED_SCORE_ANCHOR', new_clean_ID=ident,
+                                  path_orientation=direction, overlapping_sample_TE_IDs=overlaps)
+                    provenance.writerow(record)
+                audit_rows.append([uid, sample, chrom, len(mapped[uid]), counts[uid], 'ADD_PROJECTION', ident])
+    for name, header, rows in [('supplement_audit.tsv', fields, audit_rows),
+                               ('projections.tsv', detail, projections)]:
+        with open(out/name, 'w', newline='') as stream:
+            writer = csv.writer(stream, delimiter='\t')
+            writer.writerow(header)
+            writer.writerows(rows)
+    (out/'summary.json').write_text(json.dumps(dict(target_sample=sample,
+        method='SELECTED_REF_SAMPLE_SCORE_ANCHORS', input_clean=str(Path(clean).resolve()),
+        added_TE_groups=sum(bool(r[-1]) for r in audit_rows), added_fragment_rows=len(projections),
+        original_clean_modified=False, actions=dict(Counter(r[-2] for r in audit_rows))), indent=2))
 
 
 def prepare(queue, fasta, sample, output, flank, samtools):
@@ -270,8 +320,8 @@ def prepare(queue, fasta, sample, output, flank, samtools):
         intervals[r['target_chr']].append((s,e))
     manifest=[]
     with open(out/'windows.fa','w') as f:
-        for chrom,blocks in sorted(intervals.items()):
-            windows=merge([(max(0,s-flank),min(lengths[chrom],e+flank)) for s,e in blocks])
+        for chrom,fragments in sorted(intervals.items()):
+            windows=merge([(max(0,s-flank),min(lengths[chrom],e+flank)) for s,e in fragments])
             for s,e in windows:
                 result=subprocess.run([samtools,'faidx',str(fasta),f'{chrom}:{s+1}-{e}'],
                     capture_output=True,text=True,check=True)
@@ -282,7 +332,7 @@ def prepare(queue, fasta, sample, output, flank, samtools):
                 for i in range(0,len(seq),80): f.write(seq[i:i+80]+'\n')
                 # Core here is the span of queued anchors inside this window;
                 # supplement() always tests original anchors, not this envelope.
-                cores=[(a,b) for a,b in blocks if a<e and b>s]
+                cores=[(a,b) for a,b in fragments if a<e and b>s]
                 manifest.append(dict(query=query,case='FAST_PASS_MISSING_ANNOTATION',role='target',
                     sample=sample,chrom=chrom,core_start=min(a for a,b in cores),
                     core_end=max(b for a,b in cores),expected_names='',fasta=str(fasta),
@@ -325,9 +375,11 @@ def supplement(clean, annotations, queue, sample, output):
     groups = defaultdict(list)
     for r in read(annotations):
         if r['role'] != 'target': continue
+        if 'fragment_bp' not in r:
+            r['fragment_bp'] = r['block_bp']  # Legacy RepeatMasker input
         if r['sample'] != sample: raise ValueError('Mixed target samples in RM annotations')
         s,e=number(r['start']),number(r['end'])
-        if s<0 or e<=s or e-s!=int(r['block_bp']): raise ValueError('Invalid RM block coordinates')
+        if s<0 or e<=s or e-s!=int(r['fragment_bp']): raise ValueError('Invalid RM fragment coordinates')
         groups[(r['query'],r['chrom'],r['rm_ID'])].append(r)
     accepted=[]; audit_rows=[]; signatures=set()
     added_intervals=defaultdict(list); added_indexes={}
@@ -339,7 +391,7 @@ def supplement(clean, annotations, queue, sample, output):
             idx=wi.get(chrom)
             if idx:
                 for a,b,uid in idx.hits(s,e):
-                    if min(b,e)-max(a,s)+1>=5: evidence.add(uid)
+                    if min(b,e)-max(a,s)+1>=COMPARISON_BP: evidence.add(uid)
         if not evidence: continue
         signature=tuple(sorted((r['chrom'],r['start'],r['end'],r['name'],
                                 r['strand'],r['class_family']) for r in rows))
@@ -358,7 +410,7 @@ def supplement(clean, annotations, queue, sample, output):
             for r in rows: added_intervals[chrom].append((number(r['start']),number(r['end']),new_id))
             added_indexes[chrom]=Index(added_intervals[chrom])
         audit_rows.append(dict(query=query,chrom=chrom,rm_ID=rid,action=action,
-            new_clean_ID=new_id,block_rows=len(rows),source_IDs='|'.join(sorted(evidence))))
+            new_clean_ID=new_id,fragment_rows=len(rows),source_IDs='|'.join(sorted(evidence))))
     with open(out/'RM_TE_clean.supplemented.bed','w') as dst, open(out/'added.bed','w') as added:
         with open(clean) as src:
             for line in src:
@@ -366,15 +418,15 @@ def supplement(clean, annotations, queue, sample, output):
         for ident,rows in accepted:
             for r in rows:
                 cf=r['class_family'].split('/',1);family=cf[1] if len(cf)>1 else cf[0]
-                fields=[r['chrom'],r['start'],r['end'],r['name'],r['block_bp'],r['strand'],
+                fields=[r['chrom'],r['start'],r['end'],r['name'],r['fragment_bp'],r['strand'],
                         cf[0],family,r['divergence_pct'],r['rm_ID'],'RM_BACKFILL',ident]
                 text='\t'.join(fields)+'\n';dst.write(text);added.write(text)
     with open(out/'supplement_audit.tsv','w',newline='') as f:
         w=csv.DictWriter(f,fieldnames=['query','chrom','rm_ID','action','new_clean_ID',
-            'block_rows','source_IDs'],delimiter='\t');w.writeheader();w.writerows(audit_rows)
+            'fragment_rows','source_IDs'],delimiter='\t');w.writeheader();w.writerows(audit_rows)
     (out/'summary.json').write_text(json.dumps(dict(target_sample=sample,
         input_clean=str(Path(clean).resolve()),added_TE_groups=len(accepted),
-        added_block_rows=sum(len(r) for _,r in accepted),
+        added_fragment_rows=sum(len(r) for _,r in accepted),
         actions=dict(Counter(r['action'] for r in audit_rows)),original_clean_modified=False),indent=2))
 
 
@@ -387,7 +439,8 @@ if __name__=='__main__':
     for k in ('queue','source-bed','output'):a.add_argument('--'+k,required=True)
     a.add_argument('--mapping-audit')
     a=sub.add_parser('transfer')
-    for k in ('clean','queue','target-sample','out-dir'):a.add_argument('--'+k,required=True)
+    a.add_argument('--ref-evidence')
+    for k in ('clean','target-sample','out-dir','nonref-evidence','reference-bed','source-bed','anchors'):a.add_argument('--'+k,required=True)
     a=sub.add_parser('supplement')
     for k in ('clean','annotations','queue','target-sample','out-dir'):a.add_argument('--'+k,required=True)
     a=sub.add_parser('prepare')
@@ -396,6 +449,6 @@ if __name__=='__main__':
     a=p.parse_args()
     if a.action=='audit':audit(a.feature_dir,a.target_sample,a.out_dir,a.source_bed,a.mapping_audit)
     elif a.action=='enrich':enrich_queue(a.queue,a.source_bed,a.mapping_audit,a.output)
-    elif a.action=='transfer':transfer(a.clean,a.queue,a.target_sample,a.out_dir)
+    elif a.action=='transfer':transfer(a.clean,a.target_sample,a.out_dir,a.ref_evidence,a.nonref_evidence,a.reference_bed,a.source_bed,a.anchors)
     elif a.action=='prepare':prepare(a.queue,a.fasta,a.target_sample,a.out_dir,a.flank,a.samtools)
     else:supplement(a.clean,a.annotations,a.queue,a.target_sample,a.out_dir)

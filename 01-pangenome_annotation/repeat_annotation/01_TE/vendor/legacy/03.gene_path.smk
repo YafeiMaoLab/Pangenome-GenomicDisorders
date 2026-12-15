@@ -30,7 +30,7 @@ else:
 
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
-VCF="/data/3/users/jmhan/HPRC2/hprc-v2.0-mc-chm13.wave.vcf.gz.tmp"
+VCF=config.get("vcf", "")
 GFA=data_dir+pro_name+".gfa"
 GFABASE="/home/jmhan/pangenome/software/gfabase"
 

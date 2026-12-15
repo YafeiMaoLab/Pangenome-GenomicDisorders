@@ -625,7 +625,9 @@ def findt2tloc(seq, T2T, T2Trev, t2ts):
 
 
 
-pro=args.p
+pro=int(args.p)
+if pro < 1:
+    raise ValueError('--p must be a positive integer')
 
 split_lists = split_list(Wfile_list, 50)
 allCON = defaultdict(dict) 
@@ -637,6 +639,9 @@ for sams in range(len(split_lists)): # for samlis in split_lists:
 	# 	continue
 	# if sams >samend: ###samstart=1说明我要运行split_lists[1]
 	# 	continue
+	# Keep original batch indices; empty batches have no records to compute.
+	if not split_lists[sams]:
+		continue
 	samlisid=sams
 	if not args.force_recompute and os.path.exists(CHRn+"_"+str(samlisid)+'INSpos.csv') and os.path.exists(CHRn+"_"+str(samlisid)+'ALIGN.csv'):
 		continue
@@ -645,7 +650,7 @@ for sams in range(len(split_lists)): # for samlis in split_lists:
 	samlis=split_lists[sams]
 	Wfile_list=samlis
 	aldicmulti = defaultdict(list)
-	with concurrent.futures.ProcessPoolExecutor(max_workers=int(pro)) as executor:
+	with concurrent.futures.ProcessPoolExecutor(max_workers=min(pro, len(Wfile_list))) as executor:
 		futures = {executor.submit(process_file2, file): file for file in Wfile_list}
 		for future in concurrent.futures.as_completed(futures):
 			result = future.result()
@@ -654,7 +659,7 @@ for sams in range(len(split_lists)): # for samlis in split_lists:
 	
 	chrpathsam=aldicmulti.keys()
 	aldicmultipath=defaultdict(list)
-	with concurrent.futures.ProcessPoolExecutor(max_workers=int(pro)) as executor:
+	with concurrent.futures.ProcessPoolExecutor(max_workers=min(pro, len(Wfile_list))) as executor:
 		futures = {executor.submit(process_file3, file): file for file in Wfile_list}
 		for future in concurrent.futures.as_completed(futures):
 			result = future.result()
@@ -667,9 +672,11 @@ for sams in range(len(split_lists)): # for samlis in split_lists:
 		interset=allnodeset & set(aldicmulti[target_value]) ### target_value="HG01243_1_JAHEOY010000244.1_3031_869230"
 		new_dict = {key: node_to_start_dict.get(key) for key in interset}
 		interdict[target_value]=new_dict
-	with mp.Pool(processes=int(pro)) as pool:
-		results = pool.map(process_other_with_diagnostics, chrpathsam)
-		print("OK")
+	results = []
+	if chrpathsam:
+		with mp.Pool(processes=min(pro, len(chrpathsam))) as pool:
+			results = pool.map(process_other_with_diagnostics, chrpathsam)
+			print("OK")
 	alignlis=[]
 	for align,co in results:
 		for res in co:

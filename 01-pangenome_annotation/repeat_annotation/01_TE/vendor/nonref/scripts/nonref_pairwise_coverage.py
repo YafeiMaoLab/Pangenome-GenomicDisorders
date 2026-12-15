@@ -20,7 +20,7 @@ while True:
     try:csv.field_size_limit(limit);break
     except OverflowError:limit//=10
 POLICY='directional-pair-candidate-coverage-v1'
-FIELDS=['source_unique_ID','pair_check','source_block_count','covered_block_count',
+FIELDS=['source_unique_ID','pair_check','source_fragment_count','covered_fragment_count',
         'source_union_bp','covered_union_bp','coverage_fraction','full_candidate_count',
         'overlapping_candidate_count','target_candidate_evidence_json']
 
@@ -163,9 +163,9 @@ def check_source(args):
         if e>s:bychr[te_chr[uid]].append((s,e,uid))
     with gzip.open(out/'source_TE_meta.tsv.gz','wt',newline='') as f:
         w=csv.writer(f,delimiter='\t')
-        w.writerow(['ID','source_block_count','source_union_bp','invalid_length'])
-        for uid,blocks in tes.items():
-            w.writerow([uid,len(blocks),sum(e-s for s,e in merge(blocks)),int(any(e<=s for s,e in blocks))])
+        w.writerow(['ID','source_fragment_count','source_union_bp','invalid_length'])
+        for uid,fragments in tes.items():
+            w.writerow([uid,len(fragments),sum(e-s for s,e in merge(fragments)),int(any(e<=s for s,e in fragments))])
     indexes={chrom:Index(entries) for chrom,entries in bychr.items()}
     expected=manifest['source_keys'].get(args.sample)
     pair=Path(spec['pair_root'])/(str(expected)+'.tsv')
@@ -217,25 +217,25 @@ def check_source(args):
         if not b_seen[b]:continue
         with gzip.open(out/'targets'/(target+'.tsv.gz'),'wt',newline='') as f:
             w=csv.writer(f,delimiter='\t');w.writerow(FIELDS)
-            for uid,blocks in tes.items():
+            for uid,fragments in tes.items():
                 chrom=te_chr[uid];idx=group_indexes.get((b,chrom))
                 if idx is None:continue
                 candidates=set()
-                for s,e in blocks:
+                for s,e in fragments:
                     if e>s:candidates.update(idx.hits(s,e))
-                merged_blocks=merge(blocks)
-                source_bp=sum(e-s for s,e in merged_blocks)
+                merged_fragments=merge(fragments)
+                source_bp=sum(e-s for s,e in merged_fragments)
                 union=unions[b,chrom]
-                bp=overlap_bp(merged_blocks,union)
+                bp=overlap_bp(merged_fragments,union)
                 if not bp:continue
-                count=sum(covered(union,s,e) for s,e in blocks)
-                invalid=any(e<=s for s,e in blocks)
+                count=sum(covered(union,s,e) for s,e in fragments)
+                invalid=any(e<=s for s,e in fragments)
                 evidence=[];full=0;overlapping=0
                 for g in sorted(candidates):
-                    covered_bp=overlap_bp(merged_blocks,groups[g])
+                    covered_bp=overlap_bp(merged_fragments,groups[g])
                     if not covered_bp:continue
                     overlapping+=1
-                    complete=not invalid and all(covered(groups[g],s,e) for s,e in blocks)
+                    complete=not invalid and all(covered(groups[g],s,e) for s,e in fragments)
                     full+=complete
                     if args.evidence_limit>0:
                         bs,be=b_bounds[g]
@@ -244,9 +244,9 @@ def check_source(args):
                         evidence.sort(key=lambda x:(not x['covers_complete_TE'],-x['A_covered_bp'],x['B_chr'],x['region_B']))
                         del evidence[args.evidence_limit:]
                 if invalid:state='SOURCE_INVALID_LENGTH'
-                elif count==len(blocks):state='PAIR_FULL'
+                elif count==len(fragments):state='PAIR_FULL'
                 else:state='PAIR_PARTIAL'
-                w.writerow([uid,state,len(blocks),count,source_bp,bp,
+                w.writerow([uid,state,len(fragments),count,source_bp,bp,
                     f'{bp/source_bp:.8f}' if source_bp else 'NA',full,overlapping,
                     json.dumps(evidence,separators=(',',':'))])
                 counts[state]+=1;written+=1
@@ -269,7 +269,7 @@ def annotate(args):
             for row in csv.DictReader(f,delimiter='\t'):
                 uid=row['ID']
                 if uid in metadata:raise ValueError('Duplicate source metadata ID: '+uid)
-                metadata[uid]=(row['source_block_count'],row['source_union_bp'],row['invalid_length'])
+                metadata[uid]=(row['source_fragment_count'],row['source_union_bp'],row['invalid_length'])
         shard=folder/'targets'/(args.sample+'.tsv.gz')
         if shard.is_file():
             with gzip.open(shard,'rt',newline='') as f:
@@ -306,8 +306,8 @@ def annotate(args):
                 else:state='PAIR_NONE'
                 evidence={k:'NA' for k in FIELDS[1:]}
                 evidence.update(pair_check=state,covered_union_bp='0',coverage_fraction='0',
-                    covered_block_count='0',full_candidate_count='0',overlapping_candidate_count='0',
-                    target_candidate_evidence_json='[]',source_block_count=metadata[uid][0],source_union_bp=metadata[uid][1])
+                    covered_fragment_count='0',full_candidate_count='0',overlapping_candidate_count='0',
+                    target_candidate_evidence_json='[]',source_fragment_count=metadata[uid][0],source_union_bp=metadata[uid][1])
             row=dict(source_sample=source,source_contig=contig,source_ID=original,target_sample=args.sample,
                 ID=uid,Value=fields[positions['Value']],reason=fields[positions['reason']],pair_target_key=targetkey,**evidence)
             w.writerow(row);counts[row['Value'],row['reason'],row['pair_check']]+=1

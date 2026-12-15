@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Exclude complete (contig, column12 ID) groups by legacy REF overlap >=5.
+"""Exclude complete (contig, column12 ID) groups when one REF TE meets both configured thresholds for coverage of their union.
 No strand/name/score restriction. anno.out_n is not a presence filter.
 """
 import argparse
+import os
+from fractions import Fraction
 import csv
 import json
 import logging
@@ -33,11 +35,22 @@ def bed_rows(path):
             yield n,row,s,e
 
 
+def union_bp(intervals):
+    """Length of a union of half-open BED intervals on one contig."""
+    total = end = 0
+    for left, right in sorted(intervals):
+        total += max(0, right - max(end, left))
+        end = max(end, right)
+    return total
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('sample','prefix','bed','ref','alsim','out-dir'):
         p.add_argument('--'+name,required=True)
     a=p.parse_args()
+    min_bp = int(os.getenv('TE_NONREF_MIN_OVERLAP_BP', '5'))
+    coverage = Fraction(os.getenv('TE_NONREF_MIN_COVERAGE', '0.10'))
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
     started=time.monotonic()
     for path in (a.bed,a.ref,a.alsim):
@@ -50,12 +63,17 @@ def main():
             row=line.split()
             if len(row)<10: raise ValueError(f'REF BED line {n}: expected >=10 columns')
             refids[f'{row[0]}:{integer(row[1])}-{integer(row[2])}'].add(row[9])
+    fragments=defaultdict(list)
     all_groups=set();clean_rows=short_rows=0
     for n,row,s,e in bed_rows(a.bed):
         if not row[0].startswith(a.prefix): raise ValueError('Clean BED has foreign sample: '+row[0])
+        fragments[row[0],row[11]].append((s,e))
         all_groups.add((row[0],row[11]));clean_rows+=1;short_rows+=(e-s<=1)
         if clean_rows%500000==0:
             logging.info('Clean rows=%d contig-ID groups=%d elapsed=%.0fs',clean_rows,len(all_groups),time.monotonic()-started)
+    lengths = {key: union_bp(parts) for key, parts in fragments.items()}
+    del fragments
+    intersections = defaultdict(list)
     stats=Counter();links={}
     with tempfile.TemporaryDirectory(prefix='mapped_',dir=out) as td:
         mapped=Path(td)/'mapped.bed'
@@ -96,12 +114,14 @@ def main():
                     for line in proc.stdout:
                         row=line.split()
                         if len(row)!=16: raise ValueError('Expected 16 intersect columns')
-                        overlap=min(integer(row[2]),integer(row[14]))-max(integer(row[1]),integer(row[13]))+1
+                        left = max(integer(row[1]), integer(row[13]))
+                        right = min(integer(row[2]), integer(row[14]))
                         stats['intersect_records']+=1
-                        if overlap>=5:
-                            k=(row[0],row[11],row[15])
-                            if k not in links or overlap>links[k][0]:
-                                links[k]=(overlap,row[1],row[2],row[13],row[14])
+                        if right > left:
+                            key = (row[0], row[11], row[15])
+                            intersections[key].append((left, right))
+                            if key not in links or right-left > links[key][0]:
+                                links[key]=(right-left,row[1],row[2],row[13],row[14])
                         now=time.monotonic()
                         if now-last>=30:
                             logging.info('Intersect records=%d REF associations=%d elapsed=%.0fs ETA=unknown',stats['intersect_records'],len(links),now-started)
@@ -110,11 +130,21 @@ def main():
                 finally:
                     proc.stdout.close()
                     if proc.poll() is None: proc.kill();proc.wait()
+    # Pool fragments of the same REF only. Compare integers at the coverage boundary.
+    for key, parts in intersections.items():
+        overlap = union_bp(parts)
+        length = lengths[key[:2]]
+        if overlap < min_bp or coverage.denominator * overlap < coverage.numerator * length:
+            del links[key]
+        else:
+            links[key] += (overlap, length, f'{overlap / length:.8f}')
+    del intersections
     related={(chrom,sid) for chrom,sid,rid in links};keep=all_groups-related
     with open(out/'ref_related_ids.tsv','w',newline='') as f:
         w=csv.writer(f,delimiter='\t')
-        w.writerow(['sample','contig','sample_te_id','ref_id','maximum_fragment_overlap_legacy_bp',
-                    'sample_fragment_start','sample_fragment_end','mapped_start','mapped_end'])
+        w.writerow(['sample','contig','sample_te_id','ref_id','maximum_fragment_overlap_bp',
+                    'sample_fragment_start','sample_fragment_end','mapped_start','mapped_end',
+                    'overlap_union_bp','sample_union_bp','sample_coverage'])
         for (chrom,sid,rid),evidence in sorted(links.items()):w.writerow([a.sample,chrom,sid,rid,*evidence])
     with open(out/'nonref.ID','w',newline='') as f:
         csv.writer(f,delimiter='\t').writerows(sorted(keep))
@@ -133,7 +163,7 @@ def main():
                 short_clean_fragments_le1bp=short_rows,ref_association_pairs=len(links),
                 **dict(stats),elapsed_seconds=round(time.monotonic()-started,2),
                 grouping='contig + column12 ID',
-                definition='bedtools-positive overlap with min(end)-max(start)+1 >=5 excludes complete contig-ID group',
+                definition=f'one REF ID covers >={min_bp} bp and >={float(coverage):g} of sample TE union (half-open BED)',
                 anno_policy='anno.out_n not used as a presence filter',
                 id_policy='BED column12 preserved; nonref.ID has contig and ID columns')
     with open(out/'nonref.summary.json','w') as f:json.dump(report,f,indent=2)

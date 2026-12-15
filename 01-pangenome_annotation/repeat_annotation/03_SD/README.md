@@ -2,6 +2,34 @@
 
 Pan-SD identifies segmental duplication (SD) pairs and reports their status across a cohort of assemblies or haplotypes. The workflow can run SD discovery from prepared graph inputs or use an existing discovery run. It then classifies the evidence, completes the pair-by-sample matrix using directional pairwise mappings, refines eligible candidates, applies region masks, and exports the final calls and coordinates.
 
+## Automatic shared preprocessing
+
+Set `shared_preprocess_config` in [sd.config.json](sd.config.json) to the shared preprocessing YAML:
+
+```json
+{
+  "shared_preprocess_config": "../../graph_preparation/config.example.yaml",
+  "parameters": {"window_size": 1000, "window_step": 500}
+}
+```
+
+Relative `shared_preprocess_config` paths are resolved from this SD code directory.
+Keep the other SD settings, including assemblies, annotation databases, and masks.
+The SD sample list must match the upstream sample table. Run from this directory:
+
+```bash
+gzip -dk ../../graph_preparation/examples/data/graph.gfa.gz
+snakemake -s Snakefile --configfile sd.config.json --cores 8 --rerun-incomplete
+```
+
+`workflow/shared_config_preprocess.smk` invokes `graph_preparation/Snakefile all`,
+then exposes the graph products in the SD work directory. SD generates its own windows
+before similarity and discovery. No existing shared results or manual OK file is required.
+The path mapping, sample list, reference lengths, and VCF paths are obtained automatically.
+
+The older `shared_preprocess` regional-input adapter and completed-input reuse remain
+available; do not combine them with `shared_preprocess_config`.
+
 ## Run the HPRC2 example
 
 The [test/sd.config.json](../../test/sd.config.json) example uses CHM13 and 20 HPRC2 haplotypes across the **chr7 and chr10 test regions**. Its project paths are relative to the test directory. The configured tools, k-mer database, and region masks are external dependencies. Run it from the repository's `test/` directory on the configured machine.
@@ -31,7 +59,7 @@ Paths in the table are relative to the repository root.
 | Cohort and reference | `samples`, `reference_samples` | Sample identifiers such as `CHM13` and `HG00097_hap1`. The reference identifiers must also occur in `samples`. |
 | Discovery sample list | `discovery.config.sample_list` | `test/results/01_SD_example_inputs/discovery.samples.tsv`. A headerless, three-column TSV with individual ID, sample or haplotype ID, and role. Examples are `CHM13<TAB>CHM13<TAB>reference` and `HG00097<TAB>HG00097_hap1<TAB>.`. |
 | Assembly sequences | `fasta_dir`, `discovery.config.data_dir` | The indexed FASTAs in `test/results/01_SD_example_inputs/FA/` link to the regional sample sequences in `00_Pan-Preprocessing/examples/data/fasta/`. For discovery, `<data_dir>/FA` must point to the same assemblies. |
-| Shared graph products | `discovery.config.candi_dir`, `discovery.config.graph_anchor` | `test/results/01_SD/sd_work/` exposes shared outputs under `01_preproc/` and anchor BEDs under `graph_anchor/`. The prepared inputs include window files, `Wpath`, `seg_db`, `spli_reg`, `conti_path`, and per-chromosome `geno.vcf`, `reg.vcf`, `reg.vcfcor`, and `headern`. |
+| Shared graph products | `discovery.config.candi_dir`, `discovery.config.graph_anchor` | `test/results/01_SD/sd_work/` exposes shared outputs under `01_preproc/` and anchor BEDs under `graph_anchor/`. The shared inputs include `Wpath`, `seg_db`, `spli_reg`, `conti_path`, and per-chromosome `geno.vcf`, `reg.vcf`, `reg.vcfcor`, and `headern`. |
 | Source graph and variants | `discovery.config.gfa`, `discovery.config.vcf`, `discovery.config.chromosomes` | The regional `00_Pan-Preprocessing/examples/data/graph.gfa` and the shared regional `preprocess/01_preproc/vcf/input.vcf.gz`. This example selects `chr7` and `chr10`. |
 | Sample name mapping | `cor_name_files` | `test/results/hprc2_chr7_chr10_haplotypes20/preprocess/01_preproc/cor_name.bed`. The first two tab-separated fields map a display sample name to a workflow key, for example `HG00097_hap1<TAB>HG00097_1`. |
 | Directional pairwise mappings | `pair_roots` | `test/results/hprc2_chr7_chr10_haplotypes20/pairwise/region_pairs_by_sample/`. Each `<source_key>.tsv` describes mappings from its source sample to target samples. Keep source and target in their original order. |
@@ -40,7 +68,7 @@ Paths in the table are relative to the repository root.
 
 The directional pairwise TSV uses `sample_A`, `region_A`, `sample_B`, and `region_B` for the source and target sample keys and region IDs. `A_chr`, `A_start`, `A_end`, `B_chr`, `B_start`, and `B_end` give the corresponding contig and interval for each end. These source/target fields describe a directional input mapping. The `A` and `B` columns in the final matrix identify the two anchors of an SD pair.
 
-For a new dataset, use the upstream `sd_inputs` target to build the prepared inputs, then update the paths in a copy of `sd.config.json`. To reuse an existing discovery run instead, set `discovery.enabled` to `false` and point `run` to that run. It must supply `04_STA/<sample>/ALL.SD.init`, `ALL.SD.filt`, and `header` for each sample. Keep the original REF, ITER, and DUP mapping and alignment files when reusing a run so refinement and region checks can use that evidence.
+For a new dataset, use the upstream default `all` target to build the prepared inputs, then update the paths in a copy of `sd.config.json`. To reuse an existing discovery run instead, set `discovery.enabled` to `false` and point `run` to that run. It must supply `04_STA/<sample>/ALL.SD.init`, `ALL.SD.filt`, and `header` for each sample. Keep the original REF, ITER, and DUP mapping and alignment files when reusing a run so refinement and region checks can use that evidence.
 
 ## Main outputs and example results
 
@@ -127,3 +155,25 @@ Each sample has its own directory at `<outdir>/samples/<sample>/`. The [HG00097_
 | [complete.json](../../test/results/01_SD/samples/HG00097_hap1/complete.json) | Sample completion flag, number of recovered pairs, count of retained SD rows, and counts by final status. |
 
 In `completed.csv`, `A` and `B` identify the pair and `status` gives its final call. `n_rows` is the original evidence row count. `original_A_len` and `original_B_len` are the anchor lengths. `merged_sample_A_len` and `merged_sample_B_len` are the union-covered sample lengths reported for an original `MERGED` call. `record_origin` distinguishes original and backfilled calls, and `fill_A_check` and `fill_B_check` record the corresponding backfill checks. `region_original_status` is the call immediately before region filtering. `region_assessment` and `region_reason` record the filter decision and reason, `region_SD_rows` counts retained evidence rows, and `refine_recovered_pair` flags pairs recovered by refinement.
+
+Shared preprocessing uses `inputs.mask`. SD-specific mask settings remain separate; configure them in the SD workflow as needed.
+
+## SD window generation
+
+SD generates its own reference windows before similarity and discovery using
+[generate_windows.py](workflow/scripts/generate_windows.py) and
+[reference_windows.smk](workflow/reference_windows.smk). Configure independently of bubble:
+
+```json
+{
+  "reference_lengths": "/path/to/shared/preprocess/01_preproc/reference.lengths.tsv",
+  "parameters": {"window_size": 1000, "window_step": 500}
+}
+```
+
+When `shared_preprocess_config` or `shared_preprocess` runs upstream preprocessing automatically, the length file is
+located automatically. For reused shared inputs, set `reference_lengths` explicitly.
+Windows are written under the SD-specific `discovery.config.candi_dir/01_preproc/`
+as `cor_window.bed` and `spli_win/<chrom>_cor_window.bed`. Use a separate writable
+SD work directory, not the shared preprocessing root. The original bedtools
+window generation and start+1 coordinate convention are unchanged.

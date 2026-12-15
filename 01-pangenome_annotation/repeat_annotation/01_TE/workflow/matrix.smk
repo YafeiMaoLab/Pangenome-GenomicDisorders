@@ -17,8 +17,6 @@ rule build_matrices:
         script=str(ROOT/"scripts/legacy_matrix.py")
     output:
         complete=str(DEST/"complete.json"),
-        ref=str(DEST/f"{COHORT}.reference.matrix.tsv.gz"),
-        nonref=str(DEST/f"{COHORT}.nonreference.matrix.tsv.gz"),
         merged=str(DEST/f"{COHORT}.all_TE.matrix.tsv.gz")
     threads: WORKERS
     shell:

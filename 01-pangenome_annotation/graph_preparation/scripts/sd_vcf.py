@@ -1,4 +1,4 @@
-"""Convert phased BUBBLE VCF and reference windows to the legacy SD layout."""
+"""Convert phased VCF records to the legacy SD genotype layout."""
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
@@ -99,18 +99,3 @@ def convert_batch(lines, columns):
         coordinates.append(f"{fields[0]}\t{fields[1]}\t{int(fields[1]) + len(fields[3]) - 1}\n")
     return "".join(records), "".join(coordinates)
 
-
-def write_windows(sources, outputs, combined, marker):
-    with open(combined, "w") as total:
-        for chromosome, source in sources.items():
-            count = 0
-            with open(source) as src, open(outputs[chromosome], "w") as split:
-                for line in src:
-                    if line.split("\t", 1)[0].rsplit("#", 1)[-1] == chromosome:
-                        record = line.rstrip("\r\n") + "\n"
-                        split.write(record)
-                        total.write(record)
-                        count += 1
-            if not count:
-                raise ValueError(f"No {chromosome} windows in {source}")
-    Path(marker).touch()

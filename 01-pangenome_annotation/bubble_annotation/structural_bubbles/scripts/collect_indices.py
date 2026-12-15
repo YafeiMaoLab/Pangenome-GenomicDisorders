@@ -1,7 +1,8 @@
 """Extract the three existing indices and merge branches using the recorded policy.
 
-No graph/block calculation occurs here. Later rounds replace (branch, window ID)
-before qualifying; coordinates are expanded STA/regions coordinates, never ID bounds.
+No graph/block calculation occurs here. Later rounds replace (branch, window ID).
+Refine replaces main for identical windows or fully contained main intervals;
+output coordinates are expanded STA/regions coordinates, never ID bounds.
 """
 import argparse
 import csv
@@ -85,7 +86,7 @@ def collect(plan, output):
             report = json.loads((folder / 'recovery.json').read_text())
             state = report['status']
             unresolved = report.get('unresolved_large_candidates', 0)
-            folder = folder / 'chain250'
+            folder = folder / 'chain'
         summary = folder / 'summ.txt'
         if summary.is_file() and (done.is_file() or not source.get('require_done', True)):
             with summary.open() as handle:
@@ -93,8 +94,8 @@ def collect(plan, output):
         elif source.get('allow_partial', False):
             rows = []
             def read_partial(rid):
-                f = folder / 'summ_chain250' / ('@23@1000@' + rid + '_summary.txt')
-                g = folder / 'summ_chain250' / (rid + '@23@1000@_sta_fre.txt')
+                f = folder / 'summ_chain' / ('@23@1000@' + rid + '_summary.txt')
+                g = folder / 'summ_chain' / (rid + '@23@1000@_sta_fre.txt')
                 if f.is_file() and g.is_file():
                     a, b = f.read_text().split(), g.read_text().split()
                     if len(a) == 3 and len(b) == 5 and a[0] == rid and b[0] == rid:
@@ -133,14 +134,21 @@ def collect(plan, output):
             count += 1
         audit.append(dict(round=label, branch=branch, chr=chrom, state=state,
                           indexed_windows=len(coords), summary_windows=count, unresolved_candidates=unresolved))
-    fields = ['dataset','round','branch','chr','start','end','window','blocks','sample_count','denominator','sample_ratio','length_ratio','status','qualifies']
-    write_tsv(output / 'indices.all_rounds.tsv', fields, all_rows)
-    retained = list(records.values())
+    fields = ['chr','start','end','window','blocks','sample_ratio','length_ratio']
+    branch_records = list(records.values())
+    refined_windows = {(r['chr'], r['window']) for r in branch_records if r['branch'] == 'refine'}
+    refined_intervals = defaultdict(list)
+    for r in branch_records:
+        if r['branch'] == 'refine':
+            refined_intervals[r['chr']].append((r['start'], r['end']))
+    retained = [r for r in branch_records
+                if r['branch'] != 'main' or not (
+                    (r['chr'], r['window']) in refined_windows or
+                    any(a <= r['start'] and r['end'] <= b
+                        for a, b in refined_intervals[r['chr']]))]
+    refine_replacements = len(branch_records) - len(retained)
     write_tsv(output / 'indices.tsv', fields, retained)
     qualifying = [r for r in retained if r['qualifies']]
-    write_tsv(output / 'qualifying_windows.tsv', fields, qualifying)
-    write_tsv(output / 'input_completion.tsv', ['round','branch','chr','state','indexed_windows','summary_windows','unresolved_candidates'], audit)
-    write_tsv(output / 'pending_windows.tsv', ['round','branch','chr','window','start','end'], pending)
     masks = defaultdict(list)
     for line in Path(plan['centromeres']).read_text().splitlines():
         if not line.strip() or line.startswith('#'):
@@ -154,16 +162,6 @@ def collect(plan, output):
     for chrom in plan['chromosomes']:
         final.extend((chrom, a, b) for a,b in merge(subtract(merge(bed[chrom]), merge(masks[chrom]))))
     (output / (plan['dataset'] + '.complex')).write_text(''.join(f'{c}\t{a}\t{b}\n' for c,a,b in final))
-    # Branch tables remain separate until the final genomic interval union.
-    for branch in plan.get('table_branches', plan['branches']):
-        write_tsv(output / ('indices.' + branch + '.tsv'), fields, [r for r in retained if r['branch'] == branch])
-    (output / 'report.json').write_text(json.dumps(dict(dataset=plan['dataset'], regions=len(final),
-        total_bp=sum(b-a for _,a,b in final), retained_windows=len(retained), qualifying_windows=len(qualifying),
-        replacement_counts=dict(replacements), pending_windows=len(pending),
-        unresolved_candidates_by_round={label: sum(r['unresolved_candidates'] for r in audit if r['round'] == label)
-            for label in dict.fromkeys(s['round'] for s in plan['sources'])},
-        policy='later round replaces branch/window before filtering; complete and (blocks>=5 OR col6/denominator<=0.95 OR length_ratio<=0.95); expanded coordinates; merge overlapping/touching main and refine/repair; subtract centromeres; merge again',
-        plan=plan), indent=2) + '\n')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

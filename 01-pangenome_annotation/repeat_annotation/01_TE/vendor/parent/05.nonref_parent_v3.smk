@@ -1,8 +1,11 @@
 from pathlib import Path
 import csv
+import shlex
 import json
 
 PACKAGE = Path(workflow.basedir).resolve()
+THRESHOLD_ENV = ' '.join(shlex.quote('TE_' + k.upper() + '=' + str(v))
+                         for k, v in config.get('thresholds', {}).items())
 SCRIPTS = PACKAGE / 'scripts'
 ROOT = Path(config['te_root']).expanduser().resolve()
 OUT = Path(config.get('output_dir', str(ROOT / '05_nonref_parent_v3'))).expanduser().resolve()
@@ -116,7 +119,6 @@ rule parent_filter:
         tmp=str(TMP)
     threads: 1
     resources:
-        mem_mb=int(config.get('filter_mem_mb',64000)),
         te_heavy=1,
         te_io=1
     log:
@@ -147,25 +149,27 @@ rule feature_n:
         original=str(ORIGINAL_R),
         engine=([str(ORIGINAL_R.with_name('nonref_feature_all.r'))]
                 if ORIGINAL_R.name == 'reference_feature_by_contig.r' else []),
+        orientation=str(PACKAGE.parents[1]/'scripts/te_orientation.py'),
+        evidence=str(PACKAGE.parents[1]/'scripts/decision_evidence.py'),
         script=str(SCRIPTS/'run_original_feature.py')
     output:
         anno=ANNO
     params:
         python=PYTHON,
         rscript=RSCRIPT,
+        thresholds=THRESHOLD_ENV,
         work=lambda w: str(OUT/w.sample/'feature_work'),
         prefix=lambda w: PREFIX[w.sample],
         tmp=str(TMP)
     threads: int(config.get('feature_threads',2))
     resources:
-        mem_mb=int(config.get('feature_mem_mb',64000)),
         te_heavy=1
     log:
         str(OUT/'{sample}'/'logs'/'feature.log')
     shell:
         'mkdir -p "$(dirname {log:q})" {params.tmp:q}; '
         'export TMPDIR={params.tmp:q}; export TMP="$TMPDIR" TEMP="$TMPDIR"; '
-        'OMP_NUM_THREADS={threads} OPENBLAS_NUM_THREADS=1 R_DATATABLE_NUM_THREADS={threads} '
+        'env {params.thresholds} OMP_NUM_THREADS={threads} OPENBLAS_NUM_THREADS=1 R_DATATABLE_NUM_THREADS={threads} '
         '{params.python:q} {input.script:q} --sample {wildcards.sample:q} '
         '--prefix {params.prefix:q} --ref {input.ref:q} --clean {input.clean:q} '
         '--alsim {input.alsim:q} --no-cov {input.nocov:q} --original-r {input.original:q} '
@@ -181,19 +185,19 @@ rule extract_nonref:
     output:
         directory(WORK)
     params:
+        thresholds=THRESHOLD_ENV,
         python=PYTHON,
         prefix=lambda w: PREFIX[w.sample],
         tmp=str(TMP)
     threads: 1
     resources:
-        mem_mb=int(config.get('extract_mem_mb',32000)),
         te_io=1
     log:
         str(OUT/'{sample}'/'logs'/'nonref.log')
     shell:
         'mkdir -p "$(dirname {log:q})" {params.tmp:q}; '
         'export TMPDIR={params.tmp:q}; export TMP="$TMPDIR" TEMP="$TMPDIR"; '
-        '{params.python:q} {input.script:q} --sample {wildcards.sample:q} '
+        'env {params.thresholds} {params.python:q} {input.script:q} --sample {wildcards.sample:q} '
         '--prefix {params.prefix:q} --bed {input.clean:q} --ref {input.ref:q} '
         '--alsim {input.alsim:q} --out-dir {output:q} > {log:q} 2>&1'
 

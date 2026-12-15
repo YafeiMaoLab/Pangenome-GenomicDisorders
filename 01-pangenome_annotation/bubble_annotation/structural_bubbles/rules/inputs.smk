@@ -1,6 +1,7 @@
 rule prepare_inputs:
     input:
-        input_files(CFG)
+        data=input_files(CFG),
+        window_script=str(SCRIPTS / "generate_windows.py")
     output:
         manifest=PREPARED,
         samples=STAGED["samples"], names=STAGED["names"], windows=STAGED["windows"],

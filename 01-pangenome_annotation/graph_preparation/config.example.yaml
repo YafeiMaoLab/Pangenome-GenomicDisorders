@@ -1,4 +1,3 @@
-input_mode: raw
 dataset: HPRC2_chr7_chr10_haplotypes20
 output_dir: results/hprc2_chr7_chr10_haplotypes20
 
@@ -11,13 +10,7 @@ inputs:
   vcf: examples/data/variants.vcf.gz
   samples: examples/samples.tsv
   chromosomes: examples/chromosomes.tsv
-  # regions_bed: /path/to/targets.bed
-  # centromeres: /path/to/centromeres.bed
-
-parameters:
-  window_size: 1000
-  window_step: 500
-
-execution:
-  python: python
-  bcftools: bcftools
+  assembly_fasta_dir: examples/data/fasta
+  reference_repeatmasker: examples/data/annotations/REF.repeatmasker.out.bed.gz
+  reference_trf: examples/data/annotations/CHM13.trf.ALL.bed.gz
+  # mask: /path/to/mask.bed

@@ -10,10 +10,8 @@ from configuration import load_config, source_files, write_raw_spec
 from sd_vcf import write_vcf
 
 if not workflow.configfiles:
-    raise ValueError("Supply a raw input configuration with --configfile")
+    raise ValueError("Supply an input configuration with --configfile")
 CFG = load_config(config, Path(workflow.configfiles[-1]).resolve().parent, PACKAGE)
-if CFG["input_mode"] != "raw":
-    raise ValueError("Shared preprocessing expects input_mode: raw")
 OUT = CFG["output_dir"]
 CHROMS = [row["chrom"] for row in CFG["chromosomes"]]
 PYTHON_BIN = CFG["execution"]["python"]
@@ -27,8 +25,7 @@ rule all:
     input: OUT + "/graph_preprocess.json"
 
 rule bubble_inputs:
-    input: OUT + "/graph_preprocess.json",
-           expand(PRE + "/spli_vcf/{chr}/{chr}.vcf", chr=CHROMS)
+    input: OUT + "/graph_preprocess.json"
 
 include: "rules/coordinates.smk"
 
@@ -114,7 +111,7 @@ include: "rules/pairwise.smk"
 
 rule shared_manifest:
     input:
-        coords=[PRE + "/cor_window.bed", PRE + "/reg.json", PRE + "/reg.posCHM.txt",
+        coords=[PRE + "/reg.json", PRE + "/reg.posCHM.txt",
                 PRE + "/reg.posCHM.csv", PRE + "/reference.lengths.tsv", PRE + "/cor_name.bed",
                 PRE + "/conti_path/allsampos.tes", PRE + "/conti_path/al.can.pos",
                 PRE + "/conti_path/al.can.pos.ori"],
@@ -127,7 +124,10 @@ rule shared_manifest:
         anchors=expand(OUT + "/graph_anchor/{chr}", chr=CHROMS),
         sample_anchors=expand(ANCHOR_BEDS, sample=SAMPLE_KEYS, chr=CHROMS),
         dup=expand(DUP_BEDS, sample=SAMPLE_KEYS),
-        pairwise=rules.complete_pairwise.output
+        pairwise=rules.complete_pairwise.output,
+        vcfs=expand(PRE + "/spli_vcf/{chr}/{chr}.vcf", chr=CHROMS),
+        genotype_tables=expand(PRE + "/spli_vcf/{chr}/{file}", chr=CHROMS,
+                               file=["geno.vcf", "reg.vcf", "reg.vcfcor", "headern"])
     output: OUT + "/graph_preprocess.json"
     run:
         beds = []
@@ -141,7 +141,7 @@ rule shared_manifest:
                 beds.append(dict(sample=sample, sample_key=key, chrom=chrom, bed=str(bed), empty=empty))
         if all(entry["empty"] for entry in beds):
             raise ValueError("All sample anchors are empty")
-        report = dict(coordinate_root=PRE, node_database=str(input.database[0]),
+        report = dict(vcf_root=PRE + "/spli_vcf", reference_lengths=PRE + "/reference.lengths.tsv", coordinate_root=PRE, node_database=str(input.database[0]),
                       anchor_root=OUT + "/graph_anchor", sample_beds=beds,
                       raw_inputs=CFG["raw_inputs"], dup_candidates_dir=OUT + "/dup",
                       candidate_regions=PRE + "/conti_path/al.can.pos",
@@ -172,7 +172,4 @@ rule shared_sd_vcf:
                   output.coordinates, output.header, threads)
 
 rule sd_inputs:
-    input:
-        OUT + "/graph_preprocess.json",
-        expand(PRE + "/spli_vcf/{chr}/{file}", chr=CHROMS,
-               file=["geno.vcf", "reg.vcf", "reg.vcfcor", "headern"])
+    input: OUT + "/graph_preprocess.json"

@@ -61,17 +61,6 @@ rule raw_reference_per_chromosome:
     shell:
         "{PYTHON_BIN:q} {input.script:q} split-reference --config {input.spec:q} --chrom {wildcards.chr:q} --output {output:q}"
 
-rule generate_raw_windows:
-    input:
-        lengths=RAW_PRE+"/reference.lengths.tsv",
-        spec=RAW_SPEC,
-        regions=[CFG["raw_inputs"]["regions_bed"]] if CFG["raw_inputs"].get("regions_bed") else [],
-        script=RAW_IO
-    output:
-        RAW_PRE+"/cor_window.bed"
-    shell:
-        "{PYTHON_BIN:q} {input.script:q} windows --config {input.spec:q} --output {output:q}"
-
 rule align_raw_walks:
     input:
         query=lambda wc: RAW_PRE+"/Wpath/"+RAW_SAMPLE[wc.li]["w_name"]+".W",

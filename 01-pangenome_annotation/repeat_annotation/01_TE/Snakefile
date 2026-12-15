@@ -25,6 +25,10 @@ SAMPLES = TE_INPUTS["sample_ids"]
 SNAKEMAKE = shutil.which("snakemake")
 if not SNAKEMAKE:
     raise ValueError("snakemake must be available on PATH")
+missing_tools = [tool for tool in ("RepeatMasker", "RM2Bed.py") if not shutil.which(tool)]
+if missing_tools:
+    raise ValueError("Missing TE tools on PATH: " + ", ".join(missing_tools) +
+                     ". Activate the com_decom environment before running Snakemake.")
 PYTHON = sys.executable
 CORES = workflow.cores
 TE_STAGE_CONFIG = {key: TE_INPUTS[key] for key in ("samples", "chromosomes",
@@ -39,8 +43,8 @@ rule all:
     default_target: True
     input:
         str(WORK/"regional_preprocess.json"),
-        str(WORK/"matrices"/CFG["cohort"]/
-            (CFG["cohort"]+".all_TE.AF.tsv.gz"))
+        str(WORK/"final_results"/(CFG["cohort"]+".all_TE.AF.tsv.gz")),
+        str(WORK/"final_results/sample_annotations")
 
 rule preprocess_only:
     input: str(WORK/"regional_preprocess.json")
@@ -103,11 +107,11 @@ rule regional_preprocess_manifest:
         pairwise=str(PAIR_COMPLETE),
         ref_te=str(CFG["reference_repeatmasker"]),
         ref_trf=str(CFG["reference_trf"]),
-        cen=str(CFG["centromere_mask"]),
-        acro=str(CFG["acrocentric_mask"])
+        mask=[str(CFG['mask'])] if CFG.get('mask') else []
     output: str(WORK/"regional_preprocess.json")
     run:
         manifest = {name: str(path) for name, path in input.items()}
+        manifest['mask'] = str(CFG['mask']) if CFG.get('mask') else None
         manifest["graph"] = json.loads(Path(manifest["ready"]).read_text())["graph_manifest"]
         manifest["pairwise"] = str(PAIR_COMPLETE)
         manifest["pair_root"] = str(PAIR_ROOT)
@@ -140,7 +144,14 @@ rule configure_regional_te:
 rule run_regional_te:
     input:
         cfg=rules.configure_regional_te.output,
+        orientation=str(PACKAGE/"scripts/te_orientation.py"),
+        ref_status=str(PACKAGE/"vendor/nonref/scripts/refine_frequency.py"),
+        nonref_rules=str(PACKAGE/"vendor/nonref/workflow.smk"),
+        backfill=str(PACKAGE/"vendor/nonref/scripts/annotation_backfill.py"),
         generator=str(PACKAGE/"scripts/prepare_upstream.py"),
+        engine=str(PACKAGE/"vendor/nonref/scripts/nonref_feature_all.r"),
+        exclusion=str(PACKAGE/"vendor/parent/scripts/extract_nonref_contig.py"),
+        evidence=str(PACKAGE/"scripts/decision_evidence.py"),
         repeatmasker_rules=str(PACKAGE/"vendor/legacy/01.pre.smk")
     output: spec=NONREF_SPEC, complete=NONREF_DONE
     threads: CORES
@@ -154,12 +165,19 @@ rule run_regional_te:
                            env=dict(__import__("os").environ, PATH=str(Path(SNAKEMAKE).parent)+":"+__import__("os").environ["PATH"]),check=True)
 
 rule export_regional_matrices:
-    input: spec=rules.run_regional_te.output.spec, complete=rules.run_regional_te.output.complete
+    input:
+        spec=rules.run_regional_te.output.spec,
+        complete=rules.run_regional_te.output.complete,
+        cleanup=str(PACKAGE/"scripts/cleanup_outputs.py"),
+        matrix_script=str(PACKAGE/"scripts/legacy_matrix.py"),
+        graph_manifest=str(GRAPH_MANIFEST),
+        positions=str(PACKAGE/"scripts/reference_positions.py"),
+        annotations=str(PACKAGE/"scripts/export_annotations.py")
     output:
-        ref=str(WORK/"matrices"/MATRIX_COHORT/(MATRIX_COHORT+".reference.matrix.tsv.gz")),
-        nonref=str(WORK/"matrices"/MATRIX_COHORT/(MATRIX_COHORT+".nonreference.matrix.tsv.gz")),
-        combined=str(WORK/"matrices"/MATRIX_COHORT/(MATRIX_COHORT+".all_TE.matrix.tsv.gz")),
-        af=str(WORK/"matrices"/MATRIX_COHORT/(MATRIX_COHORT+".all_TE.AF.tsv.gz"))
+        combined=str(WORK/"final_results"/(MATRIX_COHORT+".all_TE.matrix.tsv.gz")),
+        af=str(WORK/"final_results"/(MATRIX_COHORT+".all_TE.AF.tsv.gz")),
+        annotations=str(WORK/"final_results"/(MATRIX_COHORT+".all_TE.annotations.tsv")),
+        annotations_full=str(WORK/"matrices"/MATRIX_COHORT/(MATRIX_COHORT+".all_TE.annotations.full.tsv"))
     log: str(WORK/"logs/matrix.log")
     threads: CORES
     run:
@@ -171,3 +189,34 @@ rule export_regional_matrices:
             subprocess.run([SNAKEMAKE,"-s",str(PACKAGE/"workflow/matrix.smk"),
                             "--configfile",str(cfg),"--cores",str(threads),"--rerun-incomplete"],
                            cwd=WORK,stdout=stream,stderr=subprocess.STDOUT,check=True)
+
+        final_dir = WORK/"final_results"
+        final_dir.mkdir(parents=True, exist_ok=True)
+        matrix_dir = WORK/"matrices"/MATRIX_COHORT
+        for destination in (output.combined, output.af):
+            shutil.copy2(matrix_dir/Path(destination).name, destination)
+        subprocess.run([PYTHON, str(input.annotations), "--spec", str(input.spec),
+                        "--matrix", str(output.combined), "--output", str(output.annotations),
+                        "--full-output", str(output.annotations_full),
+                        "--graph-manifest", str(input.graph_manifest)], check=True)
+
+rule label_sample_annotations:
+    input:
+        matrix=rules.export_regional_matrices.output.combined,
+        annotations=rules.export_regional_matrices.output.annotations,
+        full=rules.export_regional_matrices.output.annotations_full,
+        spec=rules.run_regional_te.output.spec,
+        complete=rules.run_regional_te.output.complete,
+        script=str(PACKAGE/"scripts/label_sample_annotations.py"),
+        orientation=str(PACKAGE/"scripts/te_orientation.py"),
+        evidence_helper=str(PACKAGE/"scripts/decision_evidence.py"),
+        cleanup=str(PACKAGE/"scripts/cleanup_outputs.py")
+    output:
+        labeled=directory(str(COMPUTE/"nonref/matrix_labeled_annotations")),
+        links=directory(str(WORK/"final_results/sample_annotations"))
+    run:
+        subprocess.run([PYTHON, str(input.script), "--spec", str(input.spec),
+                        "--matrix", str(input.matrix), "--output-dir", str(output.labeled)], check=True)
+        subprocess.run([PYTHON, str(input.cleanup), "--output-dir", str(WORK),
+                        "--name", MATRIX_COHORT], check=True)
+

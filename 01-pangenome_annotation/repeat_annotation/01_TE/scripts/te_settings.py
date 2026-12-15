@@ -6,10 +6,9 @@ import yaml
 
 
 def read_settings(settings, config_dir):
-    required = {'cohort', 'shared_output_dir', 'output_dir', 'assembly_fasta_dir',
-                'reference_repeatmasker', 'reference_trf', 'centromere_mask', 'acrocentric_mask'}
+    required = {'shared_output_dir', 'output_dir'}
     parallel_keys = {'chrom_parallel', 'sample_parallel'}
-    allowed = required | {'te_parameters', 'te_base_config', 'samples', 'chromosomes'} | parallel_keys
+    allowed = required | {'te_parameters', 'te_base_config', 'samples', 'chromosomes', 'mask'} | parallel_keys
     missing, unknown = required - settings.keys(), settings.keys() - allowed
     if missing or unknown:
         raise ValueError(f'Missing fields: {sorted(missing)}. Unknown fields: {sorted(unknown)}.')
@@ -18,8 +17,11 @@ def read_settings(settings, config_dir):
         raise ValueError('Set exactly one of te_parameters or te_base_config.')
     if 'te_parameters' in settings and not isinstance(settings['te_parameters'], dict):
         raise ValueError('te_parameters must be a YAML mapping')
-    resolved = {key: (config_dir / value).resolve() if key not in parallel_keys | {'cohort', 'te_parameters'}
-                else value for key, value in settings.items()}
+    resolved = {key: (config_dir / value).resolve() if key not in parallel_keys | {'te_parameters'}
+                else value for key, value in settings.items() if value is not None}
+    resolved['cohort'] = resolved['shared_output_dir'].name
+    if not resolved['cohort']:
+        raise ValueError('shared_output_dir must name a preprocessing results directory')
     for key in parallel_keys & resolved.keys():
         resolved[key] = int(resolved[key])
         if resolved[key] < 1:
@@ -53,6 +55,15 @@ def resolve_inputs(settings):
     for key in ('samples', 'chromosomes'):
         if key in settings:
             raw[key] = str(settings[key])
+    for key in ('assembly_fasta_dir', 'reference_repeatmasker', 'reference_trf'):
+        if not raw.get(key):
+            raise ValueError('Shared preprocessing manifest is missing inputs.' + key +
+                             '; add it to the preprocessing YAML and update graph_preprocess.json')
+        settings[key] = Path(raw[key])
+    if not settings['assembly_fasta_dir'].is_dir():
+        raise FileNotFoundError(settings['assembly_fasta_dir'])
+    mask = settings.get('mask') or raw.get('mask') or raw.get('centromeres')
+    settings['mask'] = require_file(Path(mask)) if mask else None
     samples = require_file(Path(raw['samples']))
     chromosomes = require_file(Path(raw['chromosomes']))
     with chromosomes.open(newline='') as handle:
@@ -75,8 +86,6 @@ def resolve_inputs(settings):
     require_file(pairwise / 'pairwise.complete.json')
     require_file(settings['reference_repeatmasker'])
     require_file(settings['reference_trf'])
-    require_file(settings['centromere_mask'])
-    require_file(settings['acrocentric_mask'])
     if 'te_base_config' in settings:
         require_file(settings['te_base_config'])
     return {

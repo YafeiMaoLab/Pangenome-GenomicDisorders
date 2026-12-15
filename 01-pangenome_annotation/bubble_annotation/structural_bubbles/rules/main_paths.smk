@@ -246,8 +246,7 @@ rule inte_path_chrom_sub2:
     output:
         done=BUB_DIR + "/{chr}/gene_sim_path1.OK"
     params:
-        workdir=lambda wc: os.path.join(BUB_DIR, wc.chr),
-        sex_chromosomes=CFG["sex_chromosomes"]
+        workdir=lambda wc: os.path.join(BUB_DIR, wc.chr)
     shell:
         r"""
         cd {params.workdir:q}
@@ -256,7 +255,7 @@ rule inte_path_chrom_sub2:
             {PYTHON_BIN:q} {input.script:q} \
                 --init {input.bubble:q} \
                 --vcf {input.variants:q} \
-                --CHR {wildcards.chr:q} --sex-chromosomes {params.sex_chromosomes:q}
+                --CHR {wildcards.chr:q}
         else
             : > "{wildcards.chr}_pathin.path"
             : > del.sim.reg

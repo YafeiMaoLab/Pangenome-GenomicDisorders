@@ -1,95 +1,190 @@
-# HPRC Pangenome TE Analysis
+# Annotation of Transposable Elements
 
-This workflow reads completed Pan-Preprocessing outputs, annotates DUP candidates, calls reference and nonreference TEs in each sample, and exports cohort matrices and allele frequencies. It uses the W paths, graph anchors, DUP candidates, and directional pairwise tables from the same graph run.
+This workflow annotates reference and nonreference transposable elements (TEs) across haplotypes using shared pangenome preprocessing outputs, and generates TE presence/absence matrices and allele frequencies.
 
-## Run the Workflow
+## 1. Installation
 
-Activate the TE environment. Snakemake, Python, Rscript, RepeatMasker, samtools, bedtools, and pigz must be available.
-
-```bash
-cd /home/jmhan/project/APG/github/06_Pan-TE_RUN/pipeline_v2
-conda activate com_decom
-snakemake -s Snakefile --configfile te.config.yaml --cores 80 --rerun-incomplete
-```
-
-The current 20-haplotype example can also be run from the `test` directory:
+Use the `kkaab/com_decom` image, as in [graph preparation](../../graph_preparation/README.md#environment).
 
 ```bash
-cd /home/jmhan/project/APG/github/test
+docker pull kkaab/com_decom:latest
+docker run --rm -it \
+  -v /path/to/Pangenome-GenomicDisorders:/work \
+  -v /path/to/famdb:/opt/conda/envs/com_decom/share/RepeatMasker/Libraries/famdb \
+  -w /work/01_pangenome_annotation/repeat_annotation/01_TE \
+  kkaab/com_decom:latest bash
+
+# Inside the container:
+source /opt/conda/etc/profile.d/conda.sh
 conda activate com_decom
-snakemake -s ../06_Pan-TE_RUN/pipeline_v2/Snakefile \
-  --configfile te.v2.config.yaml --cores 80 --rerun-incomplete
 ```
 
-Add `--dry-run` to inspect the job schedule. Select the `preprocess_only` target to stop after checking shared inputs and generating TE-specific DUP annotations. The default target continues through per-sample TE analysis, matrices, and AF. Resume a partially completed run with the same command and `--rerun-incomplete`.
+Prepare the RepeatMasker Dfam/FamDB database following [the database instructions](../../graph_preparation/README.md#additional-databases-for-te-and-sd). Alternatively, use Singularity with the same repository and database mounts.
 
-In stage 01, each FASTA batch is a one-core job. In stage 05, each sample is a one-core job. `--cores` sets the scheduling budget across those jobs. Use `--config chrom_parallel=2 sample_parallel=20` to override the stage 03 limits.
+## 2. Configuration and run
 
-## Configure a Run
+Edit [te.config.yaml](te.config.yaml) to set the completed preprocessing directory and output directory. Replace the input paths below and retain the `te_parameters` section from the configuration file:
 
-Start from [te.config.yaml](te.config.yaml). Relative paths are resolved against the YAML file's directory. Use a separate `output_dir` for a new graph or sample set. Keep all coordinate-based inputs in the same reference and assembly coordinate systems.
+```yaml
+shared_output_dir: /path/to/shared_results
+output_dir: results/02_TE
+# mask: /path/to/reference_mask.bed
+```
 
-| YAML field | Setting |
+
+Assembly FASTAs, reference RepeatMasker annotations, and reference TRF annotations are configured under `inputs` in [the preprocessing YAML](../../graph_preparation/config.example.yaml) and read automatically from `graph_preprocess.json`. The preprocessing mask is inherited unless `mask` is set in the TE configuration.
+
+Run the workflow from this directory with the environment active:
+
+```bash
+snakemake -s Snakefile --configfile te.config.yaml --cores 8 --rerun-incomplete
+```
+
+## 3. Parameters
+
+The `te_parameters` section in [te.config.yaml](te.config.yaml) contains:
+
+```yaml
+te_parameters:
+  cores: 8
+  thresholds:
+    min_score: 0.8
+    min_length_ratio: 0.8
+    nonref_min_overlap_bp: 5
+    nonref_min_coverage: 0.10
+  gene_path_parallel:
+    chrom_parallel: 1
+    sample_parallel: 16
+  nonref:
+    refine_policy: require_pair_full
+    feature_threads: 2
+```
+
+Parameter names below are relative to `te_parameters`:
+
+| Parameter | Description |
 | --- | --- |
-| `cohort` | Label used in output directories and filenames, such as `HPRC2_haplotypes20`. |
-| `shared_output_dir` | Completed [Pan-Preprocessing](../../00_Pan-Preprocessing/) directory. It must contain `graph_preprocess.json`, node and path coordinates, graph anchors, DUP candidates, and `pairwise/pairwise.complete.json` with its per-sample tables. |
-| `samples`, `chromosomes` | Optional overrides for the sample and chromosome TSV paths recorded in the shared manifest. Use them if the original tables have moved. The sample table can use `sample`, `genome`, `haplotype`, and `role`. The optional `individual` field defaults to `genome`. |
-| `output_dir` | Directory for this run. The current example writes to `test/results/02_TE`. |
-| `assembly_fasta_dir` | Directory of original assembly FASTAs and their indexes, named `<sample>.fa` and `<sample>.fa.fai`. Contig names and offsets must match the W paths. |
-| `reference_repeatmasker`, `reference_trf` | Reference RepeatMasker and TRF annotations for the selected intervals. Plain or gzip-compressed BED inputs can be configured. The RepeatMasker input may use chromosome names such as `chr7`; the workflow maps these to the reference path names in the shared coordinate table. |
-| `centromere_mask`, `acrocentric_mask` | Reference mask inputs for the shared graph's reference assembly. |
-| `chrom_parallel`, `sample_parallel` | Optional top-level overrides for the chromosome and sample worker limits of stage 03. |
-| `te_parameters` | Algorithm settings. Copy this section from the example when defining a new run. Use `te_base_config` to supply these settings in a separate YAML. |
+| `cores` | Number of workers used by internal TE processing commands |
+| `gene_path_parallel.chrom_parallel` | Number of chromosomes processed concurrently during path analysis |
+| `gene_path_parallel.sample_parallel` | Number of sample jobs run concurrently during path analysis |
+| `nonref.refine_policy` | `require_pair_full` retains sample-derived TE calls with complete pairwise coverage; otherwise the call is missing (`.`) |
+| `nonref.feature_threads` | Number of threads used by each sample-anchor comparison task |
 
-The workflow uses the sample IDs and coordinate paths from the current run. It keeps the original REF and nonref catalogue categories in the matrix. CHM13 calls for nonref catalogue entries are reported separately with their frequency evidence.
+### TE thresholds
 
-## Outputs
+<table>
+  <thead>
+    <tr>
+      <th><code>te_parameters.thresholds</code></th>
+      <th>Default condition</th>
+      <th>Purpose</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>min_score</code></td>
+      <td>Length-weighted sequence similarity score ≥ 0.8</td>
+      <td rowspan="2">Call the TE present (<code>1</code>) when both conditions pass. Otherwise, compare TE annotations.</td>
+    </tr>
+    <tr>
+      <td><code>min_length_ratio</code></td>
+      <td>Shorter length ÷ longer length ≥ 0.8, comparing the source TE and its mapped region</td>
+    </tr>
+    <tr>
+      <td><code>nonref_min_overlap_bp</code></td>
+      <td>Overlap with the candidate TE ≥ 5 bp</td>
+      <td rowspan="2">Exclude a candidate if one reference TE or one previously catalogued sample TE meets both conditions.</td>
+    </tr>
+    <tr>
+      <td><code>nonref_min_coverage</code></td>
+      <td>Overlap ÷ candidate TE length ≥ 10%</td>
+    </tr>
+  </tbody>
+</table>
 
-All paths below are relative to `output_dir`. Logs are in `logs/`, including `shared.log`, `te.log`, `te_compute.log`, and `matrix.log`. `regional_preprocess.json` records the shared and TE-specific input paths. `te_preprocess/` contains `dup.TE` and the two DUP masks. Those files can be empty when the run has no DUP candidates.
+Count overlapping bases only once and exclude gaps between candidate TE fragments.
 
-### Per-sample TE Results
+## 4. Outputs
 
-| Output path | Contents |
+Results are in `<output_dir>/final_results/`. The prefix `*` is the preprocessing directory name. See [example outputs](examples/output/).
+
+| File | Contents |
 | --- | --- |
-| `te_compute/parent/<sample>/RM_TE_clean.bed` | Cleaned TE annotation on the sample assembly, one row per TE block. |
-| `te_compute/parent/<sample>/nonref_candidate.bed` | Sample blocks that entered the nonref candidate set before cohort representative selection. Same BED format as the cleaned annotation. |
-| `te_compute/parent/<sample>/ref_related_ids.tsv` | Links between sample TE groups and reference TE IDs, with overlapping sample and mapped coordinates. |
-| `te_compute/parent/<sample>/anno.out_n` | Headered TSV with `ID` and `Value`. This is the sample's reference TE call table. The matrix exporter reads `Value`. |
-| `te_compute/nonref/refined/<sample>/TE_status.refined.tsv.gz` | Headered gzip TSV with one call per nonref catalogue ID in the target sample. Key fields include `ID`, `target_sample`, `raw_value`, `pair_check`, `covered_union_bp`, `refined_value`, and `refined_reason`. The matrix exporter reads `refined_value`. |
-| `te_compute/nonref/catalogue/nonref.representatives.bed` | Source-assembly blocks for the selected nonref representatives. The last column is the catalogue ID. |
+| `*.all_TE.matrix.tsv.gz` | One row per TE ID and one column per population haplotype. Calls are `1` (present), `-1` (absent), or `.` (uncallable). |
+| `*.all_TE.AF.tsv.gz` | Allele frequency per TE. `AF = N_present / N_called`, excluding `.` calls. |
+| `*.all_TE.annotations.tsv` | One row per source TE fragment, with coordinates, repeat annotation, and reference status. |
+| `sample_annotations/<sample>.bed` | TE fragments on each assembly, including the reference, with matrix IDs in the last column. |
 
-The BED tables are tab-separated, without a header. The 12 columns are:
+### TE IDs and reference status
+
+Use `ID` to join the three tables. The ID prefix and `annotation_type` record where the anchor was first identified.
+
+| Origin | ID format |
+| --- | --- |
+| Reference assembly (`REF`) | `REF::<chrom>::<reference_ID>` |
+| Sample haplotype (`SAMPLE`) | `SAMPLE::<source_sample>::<source_contig>::<source_TE_ID>` |
+
+
+| Reference call | `reference_status` |
+| --- | --- |
+| `1` (present) | `REF` |
+| `-1` (absent) | `NONREF` |
+| `.` (missing) | `UNKNOWN` |
+
+### Annotation table
+
+`*.all_TE.annotations.tsv` has 15 columns and one row per source TE fragment.
+`ID` is the matrix TE ID. `fragment_ID` starts at 1 within each ID in source BED order. Fragments of the same TE copy share an ID. The pair (`ID`, `fragment_ID`) identifies one fragment.
 
 ```text
-contig  start  end  repeat_name  length  strand  class  family  divergence  annotation_ID  annotation_source  TE_ID
+ID  fragment_ID  contig  start  end  repeat_name  length  strand  class  family  reference_status  ref_mapping  ref_region  projected_bp  anchor_distance
 ```
 
-Coordinates use 0-based, half-open intervals on the contig named in column 1. A TE group can have several blocks. Use both the contig and the TE ID when grouping sample BED records. Common sources include `REF` (projected reference annotation), `SV_TE` (reannotated sample sequence), and `DUP_TE` (DUP annotation).
-
-Nonref statuses use pairwise coverage evidence through `require_pair_full` in the example. For the source sample itself, the workflow checks whether every representative block is contained in that sample's actual graph path intervals from `al.can.pos.ori`. This produces `SOURCE_C_FULL` or `SOURCE_C_NOT_FULL` in `refined_reason`.
-
-### Matrices and Frequency Tables
-
-Final files are in `matrices/<cohort>/`:
-
-| Filename | Contents |
+| Column | Meaning |
 | --- | --- |
-| `<cohort>.reference.matrix.tsv.gz` | Reference TE calls. IDs have the form `REF::<chrom>::<reference_ID>`. |
-| `<cohort>.nonreference.matrix.tsv.gz` | Nonref representative calls. IDs have the form `NONREF::<source_sample>::<source_contig>::<source_TE_ID>`. |
-| `<cohort>.all_TE.matrix.tsv.gz` | Reference and nonref rows in one matrix. |
-| `<cohort>.all_TE.AF.tsv.gz` | One frequency row per matrix TE ID. Columns are `ID`, `N_present`, `N_called`, and `AF`. |
-| `reference.ID_mapping.tsv`, `nonreference.ID_mapping.tsv` | Links from exported matrix IDs to source IDs and contigs. |
+| `contig`, `start`, `end` | Fragment coordinates on the source assembly. |
+| `repeat_name`, `length`, `strand`, `class`, `family` | Source annotation and fragment length in bp. |
+| `reference_status` | Presence in the reference according to the matrix call above. |
+| `ref_mapping` | `ORIGINAL` for a reference fragment, `FULL` or `PARTIAL` for graph coverage, `NEAREST` for an estimated position, `UNMAPPED` if no anchor exists. |
+| `ref_region` | `chrom:start-end`. A nearest anchor marks a 1 bp boundary. Missing positions use `.`. |
+| `projected_bp` | Source bases covered, excluding bridged gaps. Original fragments use their full length. Estimated and unmapped fragments use 0. |
+| `anchor_distance` | Distance in bp on the source contig for `NEAREST` only. `-` means left, `+` right, `±` both sides at the same position. Otherwise `.`. |
 
-Each compressed matrix is a TSV with a header. Column 1 is `ID`; the remaining columns are the target sample haplotypes in the run manifest. The exported state encoding is:
+Within a TE fragment, merge collinear segments on the same reference chromosome and strand only if both source and reference gaps are <50 bp.
+Use the nearest shared graph node only for zero coverage. Multiple regions and their distances are listed in matching order, separated by `;`.
 
-| Value | Meaning |
+Projection does not affect matrix calls. See `*.all_TE.annotations.full.tsv` for source fields, path orientation and gap details.
+The reference skips pairwise coverage filtering and is excluded from the population matrix and AF.
+
+For older exports, replace the `NONREF::` prefix with `SAMPLE::` before matching IDs.
+
+### BED columns
+
+Sample BEDs have 13 tab-separated columns, no header, and 0-based, half-open coordinates.
+
+```text
+contig  start  end  repeat_name  length  strand  class  family  divergence  annotation_ID  annotation_source  TE_ID  matrix_ID
+```
+
+The reference BED has 11 columns, with the local TE ID in column 10 and `matrix_ID` in column 11.
+Fragments with the same contig and local TE ID share their labels.
+
+| Last column | Meaning |
 | --- | --- |
-| `1` | TE presence call. |
-| `-1` | Called negative. Upstream states `0` and `-1` both export as `-1`. |
-| `.` | Missing or uncallable. Missing rows and reference state `-2` export as `.`. |
+| `ID` | This TE links directly to the matrix ID. |
+| `ID:AMBIGUOUS` | Overlaps an existing record, but the corresponding matrix TE is uncertain. |
+| `ID:UNDETERMINED` | No corresponding path mapping is available in the graph. |
+| `.` | No matrix ID was assigned. |
 
-`N_present` counts `1`, while `N_called` counts `1` and `-1`. Thus `AF = N_present / N_called`. When no sample is callable, AF is `.`.
+For multiple IDs, split on `;` and remove each status suffix before lookup. Suffixes do not change matrix calls or AF.
 
-The separate `te_compute/nonref/frequency/nonref.frequency.with_CHM13.tsv.gz` table includes nonref frequency counts and the `CHM13_Value`, `CHM13_reason`, and `CHM13_PASS` evidence. CHM13 is assessed outside the cohort sample columns in this example.
+For projected fragments, `annotation_source` identifies the donor and whether the region already had an annotation.
 
-A previous completed chr7 and chr10 example run produced calls for 20 target haplotypes across 2,969 reference TE rows and 60 nonref TE rows.
+| Donor | No overlap | Existing annotation overlaps |
+| --- | --- | --- |
+| Reference | `REF_TRANSFER` | `REF_OVERLAP` |
+| Sample | `SAMPLE_TRANSFER` | `SAMPLE_OVERLAP` |
+
+`REF`, `SV_TE`, and `DUP_TE` retain their original annotation labels. A `.` strand means the path direction is uncertain.
+
+Use the [relationship viewer](tools/relationship_viewer/README.md) to inspect fragments and calls across samples.

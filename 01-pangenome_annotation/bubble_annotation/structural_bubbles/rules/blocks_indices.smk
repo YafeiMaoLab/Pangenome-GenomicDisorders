@@ -9,8 +9,8 @@ rule calculate_indices:
     input:
         source=branch_inputs,
         centromeres=cen_mask,
-        runner=str(SCRIPTS/("run_chain250_last.py" if P["block_algorithm"]=="chain250" else "run_legacy_last.py")),
-        block=str(SCRIPTS/"para_pa_n_sub_filter_refine_chain250.py") if P["block_algorithm"]=="chain250" else BUB_SCRIPT+"/para_pa_n_sub_filter_refine.py",
+        runner=str(SCRIPTS/("run_chain_last.py" if P["block_algorithm"]=="chain" else "run_legacy_last.py")),
+        block=str(SCRIPTS/"para_pa_n_sub_filter_refine_chain.py") if P["block_algorithm"]=="chain" else BUB_SCRIPT+"/para_pa_n_sub_filter_refine.py",
         summary=PROCESS_SCRIPT+"/06.sum_refine.py"
     output:
         done=OUT+"/blocks/{branch}/{chr}/done.OK",
@@ -21,7 +21,7 @@ rule calculate_indices:
     params:
         source=branch_source,
         work=lambda wc: OUT+"/blocks/"+wc.branch+"/"+wc.chr,
-        extra=("--span "+str(P["max_chain_span"])) if P["block_algorithm"]=="chain250" else "--summary-script "+shlex.quote(PROCESS_SCRIPT+"/06.sum_refine.py")
+        extra=("--span "+str(P["max_chain_span"])) if P["block_algorithm"]=="chain" else "--summary-script "+shlex.quote(PROCESS_SCRIPT+"/06.sum_refine.py")
     log:
         OUT+"/logs/blocks/{branch}/{chr}.log"
     threads: CFG["threads"]["blocks"]
@@ -44,7 +44,7 @@ rule write_index_plan:
     input:
         prepared=PREPARED
     output:
-        OUT+"/indices/plan.json"
+        OUT+"/work/index_plan.json"
     params:
         plan=lambda wc: json.dumps(INDEX_PLAN,sort_keys=True)
     run:
@@ -53,7 +53,7 @@ rule write_index_plan:
 
 rule merge_main_refine:
     input:
-        plan=OUT+"/indices/plan.json",
+        plan=OUT+"/work/index_plan.json",
         done=expand(OUT+"/blocks/{branch}/{chr}/done.OK",branch=BRANCHES,chr=CHROMS),
         summaries=expand(OUT+"/blocks/{branch}/{chr}/summ.txt",branch=BRANCHES,chr=CHROMS),
         regions=expand(OUT+"/blocks/{branch}/{chr}/regions.tsv",branch=BRANCHES,chr=CHROMS),
@@ -61,13 +61,7 @@ rule merge_main_refine:
         script=str(SCRIPTS/"collect_indices.py")
     output:
         complex=OUT+"/indices/"+CFG["dataset"]+".complex",
-        indices=OUT+"/indices/indices.tsv",
-        all_indices=OUT+"/indices/indices.all_rounds.tsv",
-        branch_indices=[OUT+"/indices/indices."+b+".tsv" for b in BRANCHES],
-        qualifying=OUT+"/indices/qualifying_windows.tsv",
-        completion=OUT+"/indices/input_completion.tsv",
-        pending=OUT+"/indices/pending_windows.tsv",
-        report=OUT+"/indices/report.json"
+        indices=OUT+"/indices/indices.tsv"
     params:
         out=OUT+"/indices"
     shell:

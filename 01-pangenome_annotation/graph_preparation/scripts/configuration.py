@@ -9,7 +9,7 @@ DEFAULTS = dict(main_edge_frequency=6, main_small_frequency=23, main_split_frequ
                 main_large_frequency=23, refine_edge_frequency=6, refine_small_frequency=6,
                 refine_split_frequency=6, refine_large_frequency=23, block_frequency=23,
                 path_merge=1000, block_size=1000, block_algorithm='chain250', max_chain_span=250,
-                bubble_refine_c=100, high_frequency_p=5, window_size=1000, window_step=500)
+                bubble_refine_c=100, high_frequency_p=5)
 
 
 def require_id(value, label):
@@ -38,14 +38,32 @@ def table(path, required):
     return rows
 
 
+def normalize_mask_input(raw):
+    """Use inputs.mask, accepting the previous centromeres spelling."""
+    if not isinstance(raw, dict):
+        return raw
+    raw = dict(raw)
+    if not isinstance(raw.get('inputs', {}), dict):
+        return raw
+    inputs = dict(raw.get('inputs', {}))
+    if 'centromeres' in inputs:
+        old = inputs.pop('centromeres')
+        if 'mask' in inputs and inputs['mask'] != old:
+            raise ValueError('Specify inputs.mask only; conflicting inputs.centromeres')
+        inputs.setdefault('mask', old)
+    raw['inputs'] = inputs
+    return raw
+
+
 def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False):
+    raw = normalize_mask_input(raw)
     if not isinstance(raw,dict):
         raise ValueError('Configuration YAML must contain a mapping')
     base, package = Path(base), Path(package)
     unknown = set(raw)-{'dataset','output_dir','reference','inputs','parameters','threads','refine','index','execution','bucket_chromosomes','sex_chromosomes'}
     if unknown:
         raise ValueError('Unknown config keys: '+', '.join(sorted(unknown)))
-    sections = dict(reference={'name','haplotype'},inputs={'graph_gfa','graph_gfab','samples','chromosomes','windows','candidates','centromeres'},
+    sections = dict(reference={'name','haplotype'},inputs={'graph_gfa','graph_gfab','samples','chromosomes','candidates','mask'},
                     threads={'paths','filter','downstream','refine','blocks','preprocess_alignment','preprocess_orientation'},refine={'enabled'},
                     index={'sample_denominator'},execution={'python','Rscript','gfabase','bcftools'})
     for section,allowed in sections.items():
@@ -62,7 +80,7 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
     if not cfg['reference']['haplotype'].isdigit():
         raise ValueError('reference.haplotype must be a nonnegative integer')
     inputs = raw.get('inputs',{})
-    for key in ('samples','chromosomes','windows','candidates'):
+    for key in ('samples','chromosomes','candidates'):
         if not inputs.get(key):
             raise ValueError('Missing inputs.'+key)
     if bool(inputs.get('graph_gfa')) == bool(inputs.get('graph_gfab')):
@@ -152,8 +170,8 @@ def input_files(cfg):
 def staged_files(cfg):
     pre=Path(cfg['output_dir'])/'work/01_preproc'
     return dict(
-        samples=str(pre/'samples.lis'), names=str(pre/'cor_name.bed'), windows=str(pre/'cor_window.bed'),
-        candidates=str(pre/'conti_path/al.can.pos.ori'),centromeres=str(pre/'centromeres.bed'),
+        samples=str(pre/'samples.lis'), names=str(pre/'cor_name.bed'),
+        candidates=str(pre/'conti_path/al.can.pos.ori'),centromeres=str(pre/'mask.bed'),
         regions=[str(pre/'Wpath'/r['sample']/'temp') for r in cfg['samples']],
         wpaths=[str(pre/'Wpath'/r['sample']/(r['w_name']+'_'+c['chrom']+'.W')) for r in cfg['samples'] for c in cfg['chromosomes']],
         nodes=[str(pre/'spli_reg'/(c['chrom']+'.posCHM.txt')) for c in cfg['chromosomes']],
@@ -188,26 +206,9 @@ def prepare(cfg):
     paths=staged_files(cfg)
     ref=cfg['reference'];prefix=ref['name']+'#'+ref['haplotype']+'#'
     chroms={r['chrom'] for r in cfg['chromosomes']}
-    windows=[];seen=set()
-    for n,line in enumerate(Path(cfg['inputs']['windows']).read_text().splitlines(),1):
-        if not line.strip() or line.startswith('#'):
-            continue
-        z=line.split()
-        if len(z)<3:
-            raise ValueError(f'windows:{n}: expected at least 3 columns')
-        c=z[0][len(prefix):] if z[0].startswith(prefix) else z[0]
-        if c not in chroms:
-            continue
-        a,b=map(int,z[1:3])
-        if a<0 or b<a:
-            raise ValueError(f'windows:{n}: invalid interval')
-        z[0]=prefix+c;windows.append('\t'.join(z));seen.add(c)
-    if chroms-seen:
-        raise ValueError('No input windows for: '+', '.join(sorted(chroms-seen)))
-    Path(paths['windows']).write_text('\n'.join(windows)+'\n')
     masks={}
-    if cfg['inputs'].get('centromeres'):
-        for n,line in enumerate(Path(cfg['inputs']['centromeres']).read_text().splitlines(),1):
+    if cfg['inputs'].get('mask'):
+        for n,line in enumerate(Path(cfg['inputs']['mask']).read_text().splitlines(),1):
             if not line.strip() or line.startswith('#'):
                 continue
             z=line.split();c=z[0][len(prefix):] if z[0].startswith(prefix) else z[0]
@@ -215,10 +216,10 @@ def prepare(cfg):
                 continue
             a,b=map(int,z[1:3])
             if c in masks or a<0 or b<=a:
-                raise ValueError('Legacy centromere interface requires exactly one valid interval per chromosome: '+c)
+                raise ValueError('Mask interface currently requires exactly one valid interval per chromosome: '+c)
             masks[c]=(a,b)
         if chroms-set(masks):
-            raise ValueError('Missing centromere interval for: '+', '.join(sorted(chroms-set(masks))))
+            raise ValueError('Missing mask interval for: '+', '.join(sorted(chroms-set(masks))))
     else:
         masks={c:(0,0) for c in chroms}
     Path(paths['centromeres']).write_text(''.join(f'{r["chrom"]}\t{masks[r["chrom"]][0]}\t{masks[r["chrom"]][1]}\n' for r in cfg['chromosomes']))
@@ -243,23 +244,22 @@ def source_files(cfg):
     """External inputs only: generated intermediates must not invalidate identity."""
     if cfg.get('input_mode') != 'raw':
         return input_files(cfg)
-    return sorted({v for v in cfg['raw_inputs'].values() if v})
+    return sorted({v for k,v in cfg['raw_inputs'].items()
+                   if v and k not in {'assembly_fasta_dir','reference_repeatmasker','reference_trf'}})
 
 
 def load_config(raw, base, package):
+    raw = normalize_mask_input(raw)
     if not isinstance(raw,dict):
         raise ValueError('Configuration YAML must contain a mapping')
-    mode=raw.get('input_mode','raw' if raw.get('inputs',{}).get('vcf') else 'prepared')
-    if mode not in ('raw','prepared'):
-        raise ValueError('input_mode must be raw or prepared')
+    # This entry point always preprocesses source GFA/VCF inputs.
+    # Ignore the former selector in existing configurations.
     normalized=dict(raw);normalized.pop('input_mode',None)
-    if mode=='prepared':
-        cfg=load_prepared_config(normalized,base,package)
-        cfg['input_mode']='prepared'
-        return cfg
+    normalized['parameters'] = {k:v for k,v in raw.get('parameters', {}).items() if k not in ('window_size', 'window_step')}
     base=Path(base)
     inputs=raw.get('inputs',{})
-    allowed={'graph_gfa','graph_gfab','vcf','samples','chromosomes','centromeres','regions_bed'}
+    allowed={'graph_gfa','graph_gfab','vcf','samples','chromosomes','mask','regions_bed',
+             'assembly_fasta_dir','reference_repeatmasker','reference_trf'}
     if set(inputs)-allowed:
         raise ValueError('Unknown raw inputs: '+', '.join(sorted(set(inputs)-allowed)))
     for key in ('graph_gfa','vcf','samples','chromosomes'):
@@ -286,8 +286,8 @@ def load_config(raw, base, package):
         if any(c.isspace() for c in row['vcf_chrom']):
             raise ValueError('VCF contig names may not contain whitespace')
     normalized['inputs']=dict(samples=external['samples'],chromosomes=external['chromosomes'],
-        windows=str(pre/'cor_window.bed'),candidates=str(pre/'conti_path/al.can.pos.ori'),
-        centromeres=external.get('centromeres'))
+        candidates=str(pre/'conti_path/al.can.pos.ori'),
+        mask=external.get('mask'))
     graph_key='graph_gfab' if external.get('graph_gfab') else 'graph_gfa'
     normalized['inputs'][graph_key]=external[graph_key]
     cfg=load_prepared_config(normalized,base,package,(samples,chromosomes),True)

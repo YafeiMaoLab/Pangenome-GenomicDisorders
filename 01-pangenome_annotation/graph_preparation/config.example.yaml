@@ -1,0 +1,23 @@
+input_mode: raw
+dataset: HPRC2_chr7_chr10_haplotypes20
+output_dir: results/hprc2_chr7_chr10_haplotypes20
+
+reference:
+  name: CHM13
+  haplotype: '0'
+
+inputs:
+  graph_gfa: examples/data/graph.gfa
+  vcf: examples/data/variants.vcf.gz
+  samples: examples/samples.tsv
+  chromosomes: examples/chromosomes.tsv
+  # regions_bed: /path/to/targets.bed
+  # centromeres: /path/to/centromeres.bed
+
+parameters:
+  window_size: 1000
+  window_step: 500
+
+execution:
+  python: python
+  bcftools: bcftools

@@ -1,0 +1,188 @@
+"""One public entry: optional discovery -> status -> pairwise -> refine -> final matrix/AF."""
+from pathlib import Path
+import sys, json, subprocess, re
+
+HERE = Path(workflow.basedir).resolve()
+sys.path.insert(0,str(HERE/'workflow/scripts'))
+from driver import load_config, effective_refine, discover, mask_inputs, similarity_config, run_similarity, job_thread_args
+from finalize import finalize_sample, matrix
+import tasks
+import sample_annotation
+
+C = load_config(config, HERE)
+OUT = C['outdir']
+SAMPLES = C['samples']
+PY = C.get('python',sys.executable)
+SNK = C.get('snakemake','snakemake')
+SCRIPT = str(HERE/'workflow/scripts')
+REF = effective_refine(C, HERE)
+
+wildcard_constraints:
+    sample='|'.join(re.escape(s) for s in SAMPLES)
+
+rule all:
+    input:
+        OUT+'/matrix/SD.matrix', OUT+'/matrix/SD.with_AF.matrix',
+        OUT+'/matrix/status_counts.csv', OUT+'/matrix/pair_status_counts.csv',
+        expand(OUT+'/samples/{sample}/PASS.coordinates.csv',sample=SAMPLES)
+
+rule configuration:
+    output: OUT+'/config.effective.json'
+    params: encoded=json.dumps({k: v for k, v in C.items() if k != "max_job_threads"},sort_keys=True,indent=2)
+    run:
+        Path(output[0]).parent.mkdir(parents=True,exist_ok=True)
+        Path(output[0]).write_text(params.encoded+'\n')
+
+DISCOVERY = C.get('discovery', {})
+SIMILARITY = DISCOVERY.get('enabled', False) and DISCOVERY.get('similarity', {}).get('enabled', False)
+SIMILARITY_READY = OUT+'/similarity.ready.json'
+BUBBLE_FILES = []
+BUBBLE_SIM_INPUTS = []
+if C.get("shared_preprocess"):
+    include: "workflow/shared_preprocess.smk"
+elif C.get("bubble_preprocess"):
+    include: "workflow/bubble_preprocess.smk"
+    if DISCOVERY.get("enabled") and Path(DISCOVERY["config"]["candi_dir"]).resolve() != Path(PREPROC).parent:
+        raise ValueError("discovery.config.candi_dir must equal bubble_preprocess.workdir")
+
+
+if SIMILARITY:
+    SIMILARITY_CONFIG = similarity_config(C, HERE)
+
+    rule similarity:
+        input:
+            cfg=OUT+'/config.effective.json',
+            workflow=str(HERE/'workflow/similarity/inter_seg.smk'),
+            database=str(Path(SIMILARITY_CONFIG['kmer_db_dir'])/'inter_seg_kmer.pkl'),
+            samples=SIMILARITY_CONFIG['sam_lis'],
+            bubble=BUBBLE_SIM_INPUTS
+        output: SIMILARITY_READY
+        log: OUT+'/logs/similarity.log'
+        threads: workflow.cores
+        run:
+            run_similarity(C,HERE,threads,log[0],output[0],SIMILARITY_CONFIG)
+
+if DISCOVERY.get('enabled',False):
+    rule discovery:
+        input:
+            cfg=OUT+'/config.effective.json',
+            similarity=[SIMILARITY_READY] if SIMILARITY else [],
+            bubble=BUBBLE_FILES
+        output:
+            filt=[str(Path(C['run'])/'04_STA'/s/'ALL.SD.filt') for s in SAMPLES],
+            init=[str(Path(C['run'])/'04_STA'/s/'ALL.SD.init') for s in SAMPLES],
+            headers=[str(Path(C['run'])/'04_STA'/s/'header') for s in SAMPLES]
+        threads: workflow.cores
+        log: OUT+'/logs/discovery.log'
+        run:
+            discover(C,HERE,threads,log[0])
+
+rule related:
+    input:
+        sd=str(Path(C['run'])/'04_STA/{sample}/ALL.SD.filt'),
+        cfg=OUT+'/config.effective.json', code=SCRIPT+'/01.annotate_sd_pairs.py'
+    output: OUT+'/status/{sample}.related.csv'
+    log: OUT+'/logs/related/{sample}.log'
+    shell:
+        '{PY:q} {input.code:q} {input.sd:q} --boundary-bp 100 -o {output:q} > {log:q} 2>&1'
+
+rule status:
+    input: rows=OUT+'/status/{sample}.related.csv',code=SCRIPT+'/sd_status_classifier.py'
+    output: status=OUT+'/status/{sample}.anchor_status.csv',audit=OUT+'/status/{sample}.audit.jsonl'
+    log: OUT+'/logs/status/{sample}.log'
+    shell:
+        '{PY:q} {input.code:q} {input.rows:q} -o {output.status:q} --audit {output.audit:q} > {log:q} 2>&1'
+
+PAIR_READY = []
+if C.get("shared_preprocess"):
+    PAIR_READY = [SHARED_PAIR_MANIFEST]
+elif C.get("shared_pairwise_config"):
+    SHARED_PAIR_SPEC = Path(C["shared_pairwise_config"])
+    SHARED_PAIR_ROOT = Path(C["pair_roots"][0]).parent
+    SHARED_PAIR_CODE = HERE.parent.parent / "00_Pan-Preprocessing"
+    PAIR_READY = [str(SHARED_PAIR_ROOT / "pairwise.complete.json")]
+
+    rule regional_pairwise_inputs:
+        input:
+            spec=str(SHARED_PAIR_SPEC),
+            workflow=str(SHARED_PAIR_CODE / "Snakefile"),
+            rules=str(SHARED_PAIR_CODE / "rules/pairwise.smk")
+        output: PAIR_READY[0]
+        threads: workflow.cores
+        log: OUT + "/logs/regional_pairwise_inputs.log"
+        run:
+            from driver import discovery_environment
+            with open(log[0], "w") as stream:
+                subprocess.run([SNK, "-s", input.workflow, "pairwise_inputs",
+                                "--configfile", input.spec, "--cores", str(threads),
+                                "--rerun-incomplete", *job_thread_args(C)], cwd=SHARED_PAIR_SPEC.parent,
+                               env=discovery_environment(C), stdout=stream,
+                               stderr=subprocess.STDOUT, check=True)
+
+rule pairwise:
+    input:
+        statuses=expand(OUT+'/status/{sample}.anchor_status.csv',sample=SAMPLES),
+        related=expand(OUT+'/status/{sample}.related.csv',sample=SAMPLES),
+        regional_ready=PAIR_READY,
+        pairs=[str(p) for r in C['pair_roots'] for p in sorted(Path(r).glob('*.tsv'))],
+        names=C.get('cor_name_files',[]),cfg=OUT+'/config.effective.json',
+        code=str(HERE/'workflow/pairwise.smk')
+    output:
+        matrix=OUT+'/pairwise/all_samples.anchor_status.csv',counts=OUT+'/pairwise/status_counts.csv',
+        rows=expand(OUT+'/pairwise/samples/{sample}.completed.csv',sample=SAMPLES)
+    threads: workflow.cores
+    log: OUT+'/logs/pairwise.log'
+    run:
+        spec=dict(status_dirs=[OUT+'/status'],pair_roots=C['pair_roots'],cor_name_files=C.get('cor_name_files',[]),
+                  pair_key_aliases=C.get('pair_key_aliases',{}),native_reference_key=C.get('native_reference_key'),
+                  samples=SAMPLES,outdir=OUT+'/pairwise',python=PY)
+        p=Path(OUT)/'pairwise.config.json';p.write_text(json.dumps(spec,indent=2)+'\n')
+        with open(log[0],'w') as f:
+            subprocess.run([SNK,'-s',input.code,'--configfile',str(p),'--directory',OUT+'/pairwise_work',
+                            '--cores',str(threads),'--rerun-incomplete', *job_thread_args(C)],
+                           check=True,stdout=f,stderr=subprocess.STDOUT)
+
+rule refine:
+    input:
+        completed=OUT+'/pairwise/samples/{sample}.completed.csv',
+        init=str(Path(C['run'])/'04_STA/{sample}/ALL.SD.init'),
+        header=str(Path(C['run'])/'04_STA/{sample}/header'),
+        fasta=str(Path(C['fasta_dir'])/'{sample}.fa'),
+        fai=str(Path(C['fasta_dir'])/'{sample}.fa.fai'),
+        cfg=OUT+'/config.effective.json',
+        code=[SCRIPT+'/tasks.py',SCRIPT+'/sample_annotation.py',SCRIPT+'/sd_status_classifier.py',SCRIPT+'/run_refine.py'],
+        sources=lambda w:[str(p) for p in tasks.source_paths(REF,C['cohort'],w.sample)]
+    output:
+        summary=OUT+'/refine/{sample}/final/summary.json',
+        pairs=OUT+'/refine/{sample}/final/pair_results.tsv',
+        audit=OUT+'/refine/{sample}/final/row_audit.json.gz'
+    resources: mem_mb=8000
+    log: OUT+'/logs/refine/{sample}.log'
+    params: entry=SCRIPT+'/run_refine.py'
+    shell:
+        '{PY:q} {params.entry:q} --config {input.cfg:q} --sample {wildcards.sample:q} > {log:q} 2>&1'
+
+rule final_sample:
+    input:
+        summary=rules.refine.output.summary,pairs=rules.refine.output.pairs,audit=rules.refine.output.audit,
+        completed=OUT+'/pairwise/samples/{sample}.completed.csv',
+        code=[SCRIPT+'/finalize.py',SCRIPT+'/region_core.py'],
+        masks=mask_inputs(C)
+    output:
+        sd=OUT+'/samples/{sample}/ALL.SD.init',header=OUT+'/samples/{sample}/header',
+        completed=OUT+'/samples/{sample}/completed.csv',coords=OUT+'/samples/{sample}/PASS.coordinates.csv',
+        audit=OUT+'/samples/{sample}/candidate_region_audit.jsonl.gz',summary=OUT+'/samples/{sample}/complete.json'
+    resources: mem_mb=8000
+    run:
+        finalize_sample(C,wildcards.sample,Path(OUT)/'samples'/wildcards.sample)
+
+rule matrix:
+    input:
+        rows=expand(OUT+'/samples/{sample}/completed.csv',sample=SAMPLES),
+        base=rules.pairwise.output.matrix,cfg=OUT+'/config.effective.json',code=SCRIPT+'/finalize.py'
+    output:
+        matrix=OUT+'/matrix/SD.matrix',af=OUT+'/matrix/SD.with_AF.matrix',
+        counts=OUT+'/matrix/status_counts.csv',pairs=OUT+'/matrix/pair_status_counts.csv',summary=OUT+'/matrix/summary.json'
+    resources: mem_mb=8000
+    run:
+        matrix(C)

@@ -1,0 +1,173 @@
+"""TE workflow using completed Pan-Preprocessing results."""
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+PACKAGE = Path(workflow.basedir).resolve()
+sys.path.insert(0, str(PACKAGE / "scripts"))
+from te_settings import read_settings, resolve_inputs, write_yaml
+
+CONFIG_DIR = Path(workflow.configfiles[-1]).resolve().parent if workflow.configfiles else Path.cwd()
+CFG = read_settings(config, CONFIG_DIR)
+TE_INPUTS = resolve_inputs(CFG)
+WORK = CFG["output_dir"]
+GRAPH = CFG["shared_output_dir"]
+COORDS = GRAPH / "preprocess/01_preproc"
+TE = Path(TE_INPUTS["output_dir"])
+PAIR_ROOT = GRAPH / "pairwise/region_pairs_by_sample"
+PAIR_COMPLETE = GRAPH / "pairwise/pairwise.complete.json"
+GRAPH_MANIFEST = GRAPH / "graph_preprocess.json"
+SAMPLES = TE_INPUTS["sample_ids"]
+SNAKEMAKE = shutil.which("snakemake")
+if not SNAKEMAKE:
+    raise ValueError("snakemake must be available on PATH")
+PYTHON = sys.executable
+CORES = workflow.cores
+TE_STAGE_CONFIG = {key: TE_INPUTS[key] for key in ("samples", "chromosomes",
+    "assembly_fasta_dir", "output_dir", "dup_candidates_dir", "wpath_dir")}
+
+SHARED_CANDIDATES = [GRAPH/"dup"/(sample+".all_dup_regions.tsv") for sample in SAMPLES]
+SHARED_INPUTS = [str(GRAPH_MANIFEST), *map(str, SHARED_CANDIDATES),
+                 str(PAIR_COMPLETE), str(PAIR_ROOT)]
+
+
+rule all:
+    default_target: True
+    input:
+        str(WORK/"regional_preprocess.json"),
+        str(WORK/"matrices"/CFG["cohort"]/
+            (CFG["cohort"]+".all_TE.AF.tsv.gz"))
+
+rule preprocess_only:
+    input: str(WORK/"regional_preprocess.json")
+
+rule shared_preprocess:
+    input: SHARED_INPUTS
+    output: str(WORK/"shared_preprocess.ready.json")
+    log: str(WORK/"logs/shared.log")
+    params: graph_dir=str(GRAPH)
+    run:
+        Path(log[0]).parent.mkdir(parents=True, exist_ok=True)
+        Path(log[0]).write_text(f"Reusing {GRAPH_MANIFEST}\n")
+        graph = json.loads(GRAPH_MANIFEST.read_text())
+        if Path(graph["coordinate_root"]).resolve() != COORDS:
+            raise ValueError("Shared manifest coordinate_root does not match the configured backend")
+        missing = [str(path) for path in SHARED_CANDIDATES if not path.is_file()]
+        if missing:
+            raise ValueError("Missing shared DUP candidates: " + ", ".join(missing))
+        if (graph.get("pairwise_root") != str(PAIR_ROOT) or
+            graph.get("pairwise_complete") != str(PAIR_COMPLETE)):
+            raise ValueError("Shared manifest does not describe the configured pairwise output")
+        pairs = json.loads(PAIR_COMPLETE.read_text())
+        if not PAIR_ROOT.is_dir() or any(not (PAIR_ROOT/name).is_file() for name in pairs["samples"]):
+            raise ValueError("Shared pairwise directory is missing per-sample tables")
+        Path(output[0]).write_text(json.dumps({"graph_manifest":str(GRAPH_MANIFEST),
+                                                "candidate_count":len(SHARED_CANDIDATES)})+"\n")
+
+rule te_preprocess:
+    input:
+        graph=rules.shared_preprocess.output,
+        samples=TE_INPUTS["samples"],
+        chroms=TE_INPUTS["chromosome_table"],
+        fasta=TE_INPUTS["fasta_files"],
+        smk=str(PACKAGE/"preprocess/TE.smk"),
+        helpers=[str(PACKAGE / "preprocess" / name) for name in ("te_dup.py", "dup_masks.sh")]
+    output:
+        add=str(TE/"dup.tem.al.END.add"),
+        parent=str(TE/"dup.tem.al.END.in"),
+        annotation=str(TE/"dup.TE")
+    log: str(WORK/"logs/te.log")
+    params: stage_config=TE_STAGE_CONFIG
+    threads: CORES
+    run:
+        cfg = WORK / "te_preprocess.yaml"
+        write_yaml(cfg, {**params.stage_config, "python": PYTHON})
+        Path(log[0]).parent.mkdir(parents=True, exist_ok=True)
+        cwd = WORK / "te"
+        cwd.mkdir(parents=True, exist_ok=True)
+        with open(log[0], "w") as stream:
+            subprocess.run([SNAKEMAKE, "-s", input.smk, "--configfile", str(cfg),
+                            "--cores", str(threads), "--rerun-incomplete", "--keep-incomplete"],
+                           cwd=cwd, stdout=stream, stderr=subprocess.STDOUT, check=True)
+
+rule regional_preprocess_manifest:
+    input:
+        ready=rules.shared_preprocess.output,
+        dup_add=rules.te_preprocess.output.add,
+        dup_parent=rules.te_preprocess.output.parent,
+        dup_te=rules.te_preprocess.output.annotation,
+        pairwise=str(PAIR_COMPLETE),
+        ref_te=str(CFG["reference_repeatmasker"]),
+        ref_trf=str(CFG["reference_trf"]),
+        cen=str(CFG["centromere_mask"]),
+        acro=str(CFG["acrocentric_mask"])
+    output: str(WORK/"regional_preprocess.json")
+    run:
+        manifest = {name: str(path) for name, path in input.items()}
+        manifest["graph"] = json.loads(Path(manifest["ready"]).read_text())["graph_manifest"]
+        manifest["pairwise"] = str(PAIR_COMPLETE)
+        manifest["pair_root"] = str(PAIR_ROOT)
+        manifest["assembly_fasta_dir"] = TE_INPUTS["assembly_fasta_dir"]
+        Path(output[0]).write_text(json.dumps(manifest, indent=2)+"\n")
+
+COMPUTE = WORK / "te_compute"
+NONREF_SPEC = str(COMPUTE / "nonref/inputs.resolved.json")
+NONREF_DONE = str(COMPUTE / "nonref/complete.json")
+MATRIX_COHORT = CFG["cohort"]
+rule configure_regional_te:
+    input:
+        manifest=rules.regional_preprocess_manifest.output,
+        base=[str(CFG["te_base_config"])] if "te_base_config" in CFG else [],
+        samples=TE_INPUTS["samples"],
+        chroms=TE_INPUTS["chromosome_table"],
+        script=str(PACKAGE/"scripts/regional_te_config.py")
+    output: str(COMPUTE/"config.yaml")
+    params:
+        algorithm=CFG.get("te_parameters", {}),
+        parallel=[f"{key}={CFG[key]}" for key in ("chrom_parallel", "sample_parallel")
+                  if key in CFG]
+    run:
+        base = input.base[0] if input.base else "-"
+        subprocess.run([PYTHON, str(input.script), str(input.manifest), str(base), str(input.samples),
+                        str(input.chroms), str(COMPUTE), str(output[0]), *params.parallel],
+                       input=None if input.base else yaml.safe_dump(params.algorithm),
+                       text=True, check=True)
+
+rule run_regional_te:
+    input:
+        cfg=rules.configure_regional_te.output,
+        generator=str(PACKAGE/"scripts/prepare_upstream.py"),
+        repeatmasker_rules=str(PACKAGE/"vendor/legacy/01.pre.smk")
+    output: spec=NONREF_SPEC, complete=NONREF_DONE
+    threads: CORES
+    log: str(WORK/"logs/te_compute.log")
+    run:
+        prepared = COMPUTE/"prepared"
+        subprocess.run([PYTHON,str(input.generator),"--config",str(input.cfg),"--out",str(prepared)],check=True)
+        with open(log[0],"w") as stream:
+            subprocess.run([SNAKEMAKE,"-s",str(prepared/"Snakefile"),"--cores",str(threads),
+                            "--rerun-incomplete"],cwd=COMPUTE,stdout=stream,stderr=subprocess.STDOUT,
+                           env=dict(__import__("os").environ, PATH=str(Path(SNAKEMAKE).parent)+":"+__import__("os").environ["PATH"]),check=True)
+
+rule export_regional_matrices:
+    input: spec=rules.run_regional_te.output.spec, complete=rules.run_regional_te.output.complete
+    output:
+        ref=str(WORK/"matrices"/MATRIX_COHORT/(MATRIX_COHORT+".reference.matrix.tsv.gz")),
+        nonref=str(WORK/"matrices"/MATRIX_COHORT/(MATRIX_COHORT+".nonreference.matrix.tsv.gz")),
+        combined=str(WORK/"matrices"/MATRIX_COHORT/(MATRIX_COHORT+".all_TE.matrix.tsv.gz")),
+        af=str(WORK/"matrices"/MATRIX_COHORT/(MATRIX_COHORT+".all_TE.AF.tsv.gz"))
+    log: str(WORK/"logs/matrix.log")
+    threads: CORES
+    run:
+        cfg = WORK/"matrix.yaml"
+        cfg.write_text(yaml.safe_dump(dict(matrix_output_dir=str(WORK/"matrices"),
+            matrix_workers=threads,cohort=MATRIX_COHORT,nonref_spec=str(input.spec),
+            nonref_complete=str(input.complete),python=PYTHON)))
+        with open(log[0],"w") as stream:
+            subprocess.run([SNAKEMAKE,"-s",str(PACKAGE/"workflow/matrix.smk"),
+                            "--configfile",str(cfg),"--cores",str(threads),"--rerun-incomplete"],
+                           cwd=WORK,stdout=stream,stderr=subprocess.STDOUT,check=True)

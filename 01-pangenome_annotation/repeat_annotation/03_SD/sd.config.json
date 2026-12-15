@@ -1,0 +1,80 @@
+{
+  "outdir": "/home/jmhan/project/APG/github/test/results/01_SD",
+  "cohort": "HPRC",
+  "run": "/home/jmhan/project/APG/github/test/results/01_SD/discovery",
+  "fasta_dir": "/home/jmhan/project/HPRC_v2/run_decom/data/FA",
+  "samples": [
+    "CHM13",
+    "HG00097_hap1",
+    "HG00097_hap2",
+    "HG00099_hap1",
+    "HG00099_hap2",
+    "HG00126_hap1",
+    "HG00126_hap2",
+    "HG00133_hap1",
+    "HG00133_hap2",
+    "HG00140_hap1",
+    "HG00140_hap2",
+    "HG00146_hap1",
+    "HG00146_hap2",
+    "HG00232_hap1",
+    "HG00232_hap2",
+    "HG00235_hap1",
+    "HG00235_hap2",
+    "HG00253_hap1",
+    "HG00253_hap2",
+    "HG00280_hap1",
+    "HG00280_hap2"
+  ],
+  "reference_samples": [
+    "CHM13"
+  ],
+  "pair_roots": [
+    "/home/jmhan/project/APG/github/test/results/hprc2_chr7_chr10_haplotypes20/pairwise/region_pairs_by_sample"
+  ],
+  "cor_name_files": [
+    "/home/jmhan/project/APG/github/test/results/hprc2_chr7_chr10_haplotypes20/preprocess/01_preproc/cor_name.bed"
+  ],
+  "pair_key_aliases": {
+    "CHM13v2_0": "CHM13_0"
+  },
+  "native_reference_key": "CHM13_0",
+  "region_root": "/data/3/users/jmhan/SD_bed_mapping_tools/acrocentric_nodes_and_chrY_regions_20261113",
+  "tool_bin": "/home/jmhan/miniconda3/envs/com_decom/bin",
+  "python": "/home/jmhan/miniconda3/envs/com_decom/bin/python",
+  "snakemake": "/home/jmhan/miniconda3/bin/snakemake",
+  "stage_cores": 50,
+  "max_job_threads": 1,
+  "sd_io": 2,
+  "discovery": {
+    "enabled": true,
+    "config": {
+      "name": "hprc-v2.0-mc-chm13",
+      "threads": 30,
+      "reg": "all",
+      "RM": "/home/jmhan/project/APG/github/test/results/01_SD/annotations/REF.repeatmasker.out.bed",
+      "TRF": "/home/jmhan/project/APG/github/test/results/01_SD/annotations/CHM13.trf.ALL.bed",
+      "script_dir": "/home/jmhan/project/APG/github/05_Pan-SD_RUN/Pan_SD/",
+      "candi_dir": "/home/jmhan/project/APG/github/test/results/01_SD/sd_work",
+      "base_dir": "/home/jmhan/project/APG/github/05_Pan-SD_RUN/HPRC/run/",
+      "data_dir": "/home/jmhan/project/HPRC_v2/run_decom/data",
+      "cen": "/home/jmhan/project/HPRC_v2/run_decom/data/REF_data/chm13v2.0.refine.sat.bed",
+      "acro": "/home/jmhan/project/APG/github/05_Pan-SD_RUN/HPRC/DATA/acrocentric_region",
+      "sample_list": "/home/jmhan/project/APG/github/test/results/01_SD/discovery.samples.tsv",
+      "vcf": "/home/jmhan/project/APG/github/test/results/hprc2_chr7_chr10_haplotypes20/preprocess/01_preproc/vcf/input.vcf.gz",
+      "gfa": "/data/3/public/HPRC_assemblies/HPRCp2/graph/hprc-v2.0-mc-chm13.gfab",
+      "graph_anchor": "/home/jmhan/project/APG/github/test/results/01_SD/sd_work/graph_anchor",
+      "satellite_bed": "/home/jmhan/project/HPRC_v2/run_decom/data/REF_data/chm13v2.0.refine.sat.bed",
+      "repeatmasker_dir": "/home/Public/software/RepeatMasker-4.1.4",
+      "chromosomes": [
+        "chr7",
+        "chr10"
+      ]
+    },
+    "similarity": {
+      "enabled": true,
+      "script_dir": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom",
+      "kmer_db_dir": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/seg_homo/DB"
+    }
+  }
+}

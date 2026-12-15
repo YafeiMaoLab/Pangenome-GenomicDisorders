@@ -1,0 +1,56 @@
+cohort: HPRC2_haplotypes20
+shared_output_dir: ../../test/results/hprc2_chr7_chr10_haplotypes20
+output_dir: ../../test/results/02_TE
+samples: ../../00_Pan-Preprocessing/examples/samples.tsv
+chromosomes: ../../00_Pan-Preprocessing/examples/chromosomes.tsv
+assembly_fasta_dir: /home/jmhan/project/HPRC_v2/run_decom/data/FA
+reference_repeatmasker: ../../00_Pan-Preprocessing/examples/data/annotations/REF.repeatmasker.out.bed.gz
+reference_trf: ../../00_Pan-Preprocessing/examples/data/annotations/CHM13.trf.ALL.bed.gz
+centromere_mask: /home/jmhan/project/HPRC_v2/run_decom/data/REF_data/chm13v2.0.refine.sat.bed
+acrocentric_mask: /home/jmhan/project/APG/github/05_Pan-SD_RUN/HPRC/DATA/acrocentric_region
+
+te_parameters:
+  cores: 8
+  gene_path_parallel:
+    chrom_parallel: 1
+    sample_parallel: 16
+  snakemake: snakemake
+  legacy:
+    name: hprc-v2.0-mc-chm13
+    threads: 30
+    reg: all
+    dup_coordinates: contig
+  parent:
+    python: python3
+    rscript: Rscript
+    sam_list: ''
+    samples: []
+    feature_threads: 2
+    filter_mem_mb: 64000
+    feature_mem_mb: 64000
+    extract_mem_mb: 32000
+  nonref:
+    python: python3
+    rscript: Rscript
+    source_samples: []
+    target_samples: []
+    sample_order_file: ''
+    chm13_iter: ''
+    chm13_sample: ''
+    exclude_population_targets:
+    - CHM13
+    - CHM13v2
+    - T2TCHM13
+    - GRCh38
+    backfill_policy: direct_and_representative
+    refine_policy: require_pair_full
+    frequency_denominator: called
+    supplement_clean: true
+    feature_threads: 2
+    catalogue_mem_mb: 64000
+    prepare_mem_mb: 16000
+    feature_mem_mb: 64000
+    pair_source_mem_mb: 32000
+    pair_target_mem_mb: 16000
+    frequency_mem_mb: 16000
+    evidence_limit: 10

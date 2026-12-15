@@ -1,0 +1,244 @@
+{
+  "vendor/bub/para.sh": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/para.sh",
+    "source_sha256": "cef5fe2ea8766e67812f40b72e23cff589b00ad8750a9a43d30f27e7efc88b9c",
+    "changes": [],
+    "packaged_sha256": "cef5fe2ea8766e67812f40b72e23cff589b00ad8750a9a43d30f27e7efc88b9c",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/subregion.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/subregion.py",
+    "source_sha256": "483459d5b5d52860d3203f3c0860cc97e93f0ad00e84b6e5b7df0e6b496ebf04",
+    "changes": [],
+    "packaged_sha256": "483459d5b5d52860d3203f3c0860cc97e93f0ad00e84b6e5b7df0e6b496ebf04",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/high_freseg_n.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/high_freseg_n.py",
+    "source_sha256": "d6612db2f67c23b6dd1a1db34f5ec627c87b006edc3a85f0add555361582c30f",
+    "changes": [],
+    "packaged_sha256": "d6612db2f67c23b6dd1a1db34f5ec627c87b006edc3a85f0add555361582c30f",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/refine_S_gfa_refine.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/refine_S_gfa_refine.py",
+    "source_sha256": "1f9808bb9c7819a2422ed2318dadfec678c618496d8ce90091a9ea9279f8a618",
+    "changes": [],
+    "packaged_sha256": "1f9808bb9c7819a2422ed2318dadfec678c618496d8ce90091a9ea9279f8a618",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/filter_path_pa_refine_filt_refine.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/filter_path_pa_refine_filt_refine.py",
+    "source_sha256": "6a3f73abc843bc10f84127c509243a256a8971b914c6bb7ff93251deb59c71ba",
+    "changes": [],
+    "packaged_sha256": "6a3f73abc843bc10f84127c509243a256a8971b914c6bb7ff93251deb59c71ba",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/filter_path_pa_refine_filt_dup_refine.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/filter_path_pa_refine_filt_dup_refine.py",
+    "source_sha256": "28c2f7eda13196f596be34653ab83636f2d6e603aace269c3b8fa1c5a401a7a2",
+    "changes": [],
+    "packaged_sha256": "28c2f7eda13196f596be34653ab83636f2d6e603aace269c3b8fa1c5a401a7a2",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/para_pa_n_sub_filter_refine.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/para_pa_n_sub_filter_refine.py",
+    "source_sha256": "57a24d1be0d65fc7875f6a627ed9b9857e16f7daa715b568660d56399ae218da",
+    "changes": [],
+    "packaged_sha256": "57a24d1be0d65fc7875f6a627ed9b9857e16f7daa715b568660d56399ae218da",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/process_bubble/refine.00.refine.subgraph.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/process_bubble/refine.00.refine.subgraph.py",
+    "source_sha256": "0637a5b9a6404be418ec36e428c7aee9972f325a74d413fde9253030e50c2e7e",
+    "changes": [],
+    "packaged_sha256": "0637a5b9a6404be418ec36e428c7aee9972f325a74d413fde9253030e50c2e7e",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/process_bubble/04.subregion_n_extend.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/process_bubble/04.subregion_n_extend.py",
+    "source_sha256": "49acdd3284b74ae66a33327b8d7f4fa4a9a26bf72b414db58788d7a913f7aff7",
+    "changes": [],
+    "packaged_sha256": "49acdd3284b74ae66a33327b8d7f4fa4a9a26bf72b414db58788d7a913f7aff7",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/process_bubble/05.spli.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/process_bubble/05.spli.py",
+    "source_sha256": "23e5b6c5561d4091d437082eedb6da2b5d12b5330a79c65428fc2d728ceef3ea",
+    "changes": [],
+    "packaged_sha256": "23e5b6c5561d4091d437082eedb6da2b5d12b5330a79c65428fc2d728ceef3ea",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/process_bubble/04.subregion_n_extend_lar_chan2.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/process_bubble/04.subregion_n_extend_lar_chan2.py",
+    "source_sha256": "53710e1af52bc3034366c80286db1ce351740428e55342277bc329a3647a42d9",
+    "changes": [],
+    "packaged_sha256": "53710e1af52bc3034366c80286db1ce351740428e55342277bc329a3647a42d9",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/process_bubble/03.dup_process_refine.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/process_bubble/03.dup_process_refine.py",
+    "source_sha256": "0770148f659155dd2c4f930f7ebd1ed7d6f8f11909371612ed6d7d252d97b7dc",
+    "changes": [
+      "Dormant diagnostic plot path is the rule working directory; analysis code unchanged."
+    ],
+    "packaged_sha256": "17e6f2dfdc49de158ffb19d88bd92bbf80dea7745d947202c76c4bc5565d8b9f",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": false
+  },
+  "vendor/bub/process_bubble/06.sum_refine.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/process_bubble/06.sum_refine.py",
+    "source_sha256": "72b2d02e9ca9cadc7a207e62edf599f8c56da5d215a5e1fc1fe27eb0ecbd55f2",
+    "changes": [],
+    "packaged_sha256": "72b2d02e9ca9cadc7a207e62edf599f8c56da5d215a5e1fc1fe27eb0ecbd55f2",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/process_bubble/refine_high_freseg_n.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/process_bubble/refine_high_freseg_n.py",
+    "source_sha256": "aa0914402db71ccc82b6d423638871ceabed08d84acc2e4a03a8130800a2ee8b",
+    "changes": [],
+    "packaged_sha256": "aa0914402db71ccc82b6d423638871ceabed08d84acc2e4a03a8130800a2ee8b",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/bub/process_bubble/sub.gene.r": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/bub/process_bubble/sub.gene.r",
+    "source_sha256": "7ca372f8d5d935343948bb9aba7c9a2f281f8bbebb3c798234dc430bfe6a6f43",
+    "changes": [],
+    "packaged_sha256": "7ca372f8d5d935343948bb9aba7c9a2f281f8bbebb3c798234dc430bfe6a6f43",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "scripts/sim_reg_intte.py": {
+    "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/sim_reg_intte.py",
+    "source_sha256": "98fc19f411d01eadb282e88543066d65948f00088c869e60a48be4e044af16f8",
+    "changes": [
+      "Make the existing chrX sample-count outlier guard selectable via --sex-chromosomes; filter body and default chrX behavior unchanged."
+    ],
+    "packaged_sha256": "5c5bcfb63bae1842215f329d4320a24922adb3c458093c6fbabe77490d0bfcd3",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": false
+  },
+  "scripts/filter_low_frequency_edges.py": {
+    "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/filter_low_frequency_edges.py",
+    "source_sha256": "ded0843eed70a426397d905ac46c46cc56cecc64e65cb8b9403fd0b4d4a3233c",
+    "changes": [],
+    "packaged_sha256": "ded0843eed70a426397d905ac46c46cc56cecc64e65cb8b9403fd0b4d4a3233c",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "scripts/expand_filtered_gfa.sh": {
+    "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/expand_filtered_gfa.sh",
+    "source_sha256": "d71425d6d67f2ac3a1ab6ceef304d3c4c5a5a7083bd6cc71dcfdf0823cb7f698",
+    "changes": [
+      "Resolve gfabase from PATH instead of personal absolute path."
+    ],
+    "packaged_sha256": "449318e18a338ce5dcb47c66d5ff9337e9a3a9b11ae57d1cf20ebeadba0e0818",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": false
+  },
+  "scripts/repair_subregion.py": {
+    "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/repair_subregion.py",
+    "source_sha256": "794fd9a1986cb5677850a4a3eedc85003919b1e77bd100e206622931423fbe1e",
+    "changes": [],
+    "packaged_sha256": "794fd9a1986cb5677850a4a3eedc85003919b1e77bd100e206622931423fbe1e",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "scripts/high_freseg_bucket.py": {
+    "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/high_freseg_bucket.py",
+    "source_sha256": "271c4b850a1c5de86f7766e0699c48973e00911ccc797df07dd49f43b04f1096",
+    "changes": [],
+    "packaged_sha256": "271c4b850a1c5de86f7766e0699c48973e00911ccc797df07dd49f43b04f1096",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "scripts/run_chain250_last.py": {
+    "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/run_chain250_last.py",
+    "source_sha256": "14f334ec55a91a9cd405817479e2a3897669c335c72dcc703a52b237baada6af",
+    "changes": [],
+    "packaged_sha256": "14f334ec55a91a9cd405817479e2a3897669c335c72dcc703a52b237baada6af",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "scripts/para_pa_n_sub_filter_refine_chain250.py": {
+    "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/para_pa_n_sub_filter_refine_chain250.py",
+    "source_sha256": "f2a0858e01ee63dde2d332b9497e62bc4e3098841717f831bad2c11b2d8f16ca",
+    "changes": [],
+    "packaged_sha256": "f2a0858e01ee63dde2d332b9497e62bc4e3098841717f831bad2c11b2d8f16ca",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "scripts/filt_other_reg.py": {
+    "source": "/home/jmhan/project/APG_v1/run_decom/run/refine_SMK/filt_other_reg.py",
+    "source_sha256": "1025347e08e8fbe67a81def85d8c853bc97e61d5ae2f703d4e8dc752d6e79078",
+    "changes": [],
+    "packaged_sha256": "1025347e08e8fbe67a81def85d8c853bc97e61d5ae2f703d4e8dc752d6e79078",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "scripts/collect_indices.py": {
+    "source": "/home/jmhan/project/APG/github/07_BUBBLE/workflow/scripts/collect_indices.py",
+    "source_sha256": "5b9e27142fa9651d26fb31b997c8567ed93840decb5d0457eab1fc2d27910aa2",
+    "changes": [],
+    "packaged_sha256": "5b9e27142fa9651d26fb31b997c8567ed93840decb5d0457eab1fc2d27910aa2",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/preproc/gene_reg.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/preproc/scripts/gene_reg.py",
+    "source_sha256": "f740ba4490801a1efa23c27bc5f252423fee93bd861d8a2cf9e8f98c1b71bb0a",
+    "changes": [],
+    "packaged_sha256": "f740ba4490801a1efa23c27bc5f252423fee93bd861d8a2cf9e8f98c1b71bb0a",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/preproc/align_W.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/preproc/scripts/align_W.py",
+    "source_sha256": "e0dd3a7f79d2dcf8455e379648f48ab2bf7c6db2f3b4d3aa5ca012d91c81833e",
+    "changes": [],
+    "packaged_sha256": "e0dd3a7f79d2dcf8455e379648f48ab2bf7c6db2f3b4d3aa5ca012d91c81833e",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "vendor/preproc/align_W.pos.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/preproc/scripts/align_W.pos.py",
+    "source_sha256": "1136117ffa2f42d783dd6357f34fdacd02abb2b3444ce3a6c434f74981fceae8",
+    "changes": [
+      "Expose the existing four-worker pool as --threads (default remains four); alignment logic unchanged."
+    ],
+    "packaged_sha256": "b1885a1637b0be168a220aa15426a6ea85474e8934ddca6958ba262b527804f3",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": false
+  },
+  "vendor/preproc/spli_W.py": {
+    "source": "/home/jmhan/project/HPRC_v2/run_decom/complex_decom/preproc/scripts/spli_W.py",
+    "source_sha256": "105547e787602e23b5200b0967fe0d0cc9efc5dc388855ab34db53c81608dc40",
+    "changes": [],
+    "packaged_sha256": "105547e787602e23b5200b0967fe0d0cc9efc5dc388855ab34db53c81608dc40",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": true
+  },
+  "scripts/collect_candidates.py": {
+    "source": "/data/3/users/jmhan/project/APG/repeats_anno/scripts/preprocessing.smk",
+    "source_sha256": "77a155a253a0dcfeddaf256b727276ea897379cafed89fa16837dfd47ba03121",
+    "changes": [
+      "Extract Python body of gene_inte_cor_reg_ori without changing aggregation; base path and 30-worker budget are CLI inputs."
+    ],
+    "packaged_sha256": "7df4ad6aab62991e768c3d252921d7bbfa78aac54160d5bcda00e696d0157ac5",
+    "expected_source_only_changes_verified": true,
+    "byte_identical": false
+  }
+}

@@ -15,7 +15,7 @@ Computational workflows for graph-based repeat annotation, bubble annotation, an
 | [Bubble annotation](./01-pangenome_annotation/bubble_annotation/) | Identification and classification of simple and structurally complex bubbles. |
 | [Haplotype decomposition](./01-pangenome_annotation/haplotype_decomposition/) | Identification of homologous blocks and reconstruction of structural haplotypes. |
 | [Benchmarking](./01-pangenome_annotation/benchmarking/) | Evaluation of annotation accuracy, cross-graph concordance, and robustness to reference choice. |
-| [Genic CNV analysis](./01-pangenome_annotation/genic_cnv_analysis/) | Identification of common genic CNVs and structural haplotype analysis at the *APOBEC3* locus. |
+| [APOBEC3 analysis](./01-pangenome_annotation/APOBEC3_analysis/) | Structural haplotype analysis at the *APOBEC3* locus. |
 
 ## 2. Genomic Disorder Analyses
 
@@ -60,7 +60,7 @@ Analyses of the genomic architecture, structural diversity, evolutionary history
 
 ### Resources Generated in This Study
 
-We developed a [genome browser track hub](https://synplotter.sjtu.edu.cn/complex_regions) for the visualization and exploration of pangenome-based repeat annotations (TEs, TRs, and SDs) and bubble annotations (simple and structurally complex bubbles) in T2T-CHM13 coordinates. All annotation files are available for download through the track hub.
+We developed a [genome browser track hub](https://synplotter.sjtu.edu.cn/complex_regions/) for the visualization and exploration of pangenome-based repeat annotations (TEs, TRs, and SDs) and bubble annotations (simple and structurally complex bubbles) in T2T-CHM13 coordinates. All annotation files are available for download through the track hub.
 
 ## Citation
 

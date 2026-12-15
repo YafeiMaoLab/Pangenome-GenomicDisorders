@@ -1,0 +1,7 @@
+hap_type	DEL1	DEL2	DEL3	INS1	INS2	representative
+hap1	0	0	0	0	0	C001-CHA-E01-Pat
+hap2	1	1	0	0	0	C001-CHA-E01-Mat
+hap3	0	1	0	0	0	C074-CHA-NE14-Mat
+hap4	0	0	0	1	0	HG02587_hap2
+hap5	1	1	1	0	0	C064-CHA-NE04-Mat
+hap6	0	0	0	0	1	HG03486_Pat

@@ -1,4 +1,4 @@
-# Tandem repeat annotation with internal anchors
+# Tandem repeat annotation
 
 This workflow uses [graph preparation](../../graph_preparation/README.md) outputs to identify tandem repeats (TRs) and estimate copy number (CN) across haplotypes.
 

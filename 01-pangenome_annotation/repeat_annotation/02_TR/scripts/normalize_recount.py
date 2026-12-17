@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from assemble_matrix import table
+from anchor_union_region import ANCHOR_FIELDS, DIRECT
 
 
 def bounds(record, start, end, offset):
@@ -21,7 +22,7 @@ def main():
     parser.add_argument("--window-coordinates", choices=("bed", "closed1"), required=True)
     args = parser.parse_args()
     writer = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
-    writer.writerow(("TR_id", "status", "CN", "contig", "match_start", "match_end", "window_start", "window_end"))
+    writer.writerow(("TR_id", "status", "CN", "contig", "match_start", "match_end", "window_start", "window_end", *ANCHOR_FIELDS))
     seen = set()
     for path in args.tables:
         with table(path) as f:
@@ -35,7 +36,8 @@ def main():
                 cs = bounds(row, "legacy_called_start", "legacy_called_end", 1)
                 ws = bounds(row, "window_start", "window_end", int(args.window_coordinates == "closed1"))
                 writer.writerow((uid, row["status"], row.get("CN", row.get("ref_CN", ".")),
-                                 row.get("sample_contig") or row.get("ref_contig") or ".", *cs, *ws))
+                                 row.get("sample_contig") or row.get("ref_contig") or ".", *cs, *ws,
+                                 *(DIRECT if "ref_CN" in row else [row.get(k) or "." for k in ANCHOR_FIELDS])))
 
 
 if __name__ == "__main__":

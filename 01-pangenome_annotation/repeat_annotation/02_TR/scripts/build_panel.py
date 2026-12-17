@@ -8,10 +8,9 @@ import shutil
 p = argparse.ArgumentParser(description=__doc__)
 for arg in ("mapping", "assembly-dir", "masks", "mask-output", "output"):
     p.add_argument("--" + arg, required=True, type=Path)
-p.add_argument("--cohort", required=True)
 p.add_argument("--reference-sample", required=True)
 a = p.parse_args()
-masks = json.loads(a.masks.read_text())[a.cohort]
+masks = json.loads(a.masks.read_text())
 mapping = [line.split()[:2] for line in a.mapping.read_text().splitlines() if line.strip()]
 aliases = [sample for _, sample in mapping]
 if len(aliases) != len(set(aliases)) or aliases.count(a.reference_sample) != 1:

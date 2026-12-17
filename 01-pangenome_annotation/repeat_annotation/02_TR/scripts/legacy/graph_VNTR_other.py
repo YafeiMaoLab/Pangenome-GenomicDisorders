@@ -11,6 +11,7 @@ import numpy as np
 import multiprocessing as mp
 import math
 import argparse
+from tr_motif import reference_location, MOTIF, TRF_ARGS, candidate_match, keep_trf_hit
 import concurrent.futures
 from itertools import chain
 import subprocess
@@ -164,10 +165,10 @@ def process_item(item):
 			cnmax=0
 			for motif in motifdic[vntrid]:
 				resdict,interval, motiflist, alllenlist = defaultdict(list),(0, len(ref)), [motif], []
-				expand_motif(resdict,motif, ref, interval,0.2,alllenlist)
+				expand_motif(resdict,motif, ref, interval,MOTIF["max_edit_ratio"],alllenlist)
 				if alllenlist!=[]:
 					motiflist=[]
-					enall=cal_cn1(alllenlist,len(motif),0.3)
+					enall=cal_cn1(alllenlist,len(motif),MOTIF["gap_tolerance"])
 					for mo in enall[3]:
 					    motiflist.append(ref[mo[0]:(mo[1]+1)])
 					cn=enall[0]
@@ -188,17 +189,17 @@ def process_item(item):
 			cnmotif="a"
 			for motif in motifdic[vntrid]:
 				resdict,interval, motiflist, alllenlist1 = defaultdict(list),(0, len(ref)), [motif], []
-				expand_motif(resdict,motif, ref, interval,0.2,alllenlist1)
+				expand_motif(resdict,motif, ref, interval,MOTIF["max_edit_ratio"],alllenlist1)
 				samseqrev=str(Seq(samseq).reverse_complement())
 				ref=samseqrev
 				resdict,interval, motiflist, alllenlist2 = defaultdict(list),(0, len(ref)), [motif], []
-				expand_motif(resdict,motif, ref, interval,0.2,alllenlist2)
+				expand_motif(resdict,motif, ref, interval,MOTIF["max_edit_ratio"],alllenlist2)
 				if alllenlist1!=[]:
-					enall=cal_cn1(alllenlist1,len(motif),0.3)
+					enall=cal_cn1(alllenlist1,len(motif),MOTIF["gap_tolerance"])
 					print(enall[0])
 					cn1=enall[0]
 				if alllenlist2!=[]:
-					enall=cal_cn1(alllenlist2,len(motif),0.3)
+					enall=cal_cn1(alllenlist2,len(motif),MOTIF["gap_tolerance"])
 					print(enall[0])
 					cn2=enall[0]
 				if alllenlist1!=[] and alllenlist2!=[]:
@@ -580,7 +581,7 @@ def process_other(target_value):
 			result=makefasta(input_file,allseq)
 			# print("OK1")
 			for ran in range(0,len(result)):
-				trflis=result[ran].split(' ')
+				trflis=result[ran].split()
 				if not (int(trflis[1]) <= splice[0] or int(trflis[0]) >= splice[1] or (int(trflis[0]) >= splice[0] and int(trflis[1]) <= splice[1])):
 					motif=trflis[13]
 					cn=trflis[3]	
@@ -600,24 +601,23 @@ def process_other(target_value):
 					name =CHR_val + ":" + str(int(t2tpos[0])) + "-" + str(int(t2tpos[1]))
 					Seq1lef = (fa.fetch(region=name)).upper()
 					Seq1lefrev=str(Seq(Seq1lef).reverse_complement())
-					res1 = edlib.align(motif, refseq, mode='HW', task="path")
-					if res1['editDistance'] <= 0.3*len(motif) and (sorted(res1['locations'])[-1][1]-sorted(res1['locations'])[0][0])/len(motif)>=0.8 and (sorted(res1['locations'])[-1][1]-sorted(res1['locations'])[0][0])/len(motif)<2:
-						findseq=refseq[sorted(res1['locations'])[0][0]:sorted(res1['locations'])[-1][1]+1]
-						xxx=findt2tloc(findseq,Seq1lef,Seq1lefrev,t2tpos[0])
+					findseq = candidate_match(motif, refseq, splice[0])
+					if findseq:
+						xxx=reference_location(findseq,Seq1lef,Seq1lefrev,t2tpos[0])
 						if xxx==None:
 							continue
 						else:
 							addlist=[CHRn,xxx[0],xxx[1],trflis[2],motif,cn,target_value,lefseqnew+"*******"+insfa+"*******"+rightseqnew,insfa,nanclus,splice,keyNod,keylis]
-							othervntr.append(addlist)
+							othervntr.append(addlist + [trflis[7]])
 				if (int(trflis[0]) >= splice[0] and int(trflis[1]) <= splice[1]):
 					motif=trflis[13]
 					cn=trflis[3]
 					if lefseq!="N":
 						addlist=[CHRn,list(reflef_seg['end'])[-1],"INS",trflis[2],motif,cn,target_value,lefseqnew+"*******"+insfa+"*******"+rightseqnew,insfa,nanclus,splice,keyNod,keylis]
-						othervntr.append(addlist)
+						othervntr.append(addlist + [trflis[7]])
 					if rightseq!="N" and lefseq=="N":
 						addlist=[CHRn,list(refrig_seg['T2Tpos'])[0],"INS",trflis[2],motif,cn,target_value,lefseqnew+"*******"+insfa+"*******"+rightseqnew,insfa,nanclus,splice,keyNod,keylis]
-						othervntr.append(addlist)
+						othervntr.append(addlist + [trflis[7]])
 		else:
 			input_file=CHRn+target_value+".fa"
 			insfanew1=insfa[:5000]
@@ -653,7 +653,7 @@ def process_other(target_value):
 			result2=makefasta(input_file,allseq2)
 			# print("OK1")
 			for ran in range(0,len(result1)):
-				trflis=result1[ran].split(' ')
+				trflis=result1[ran].split()
 				if ((int(trflis[0]) <= splice1[0] and int(trflis[1]) >= splice1[0])):
 					motif=trflis[13]
 					cn=trflis[3]
@@ -666,7 +666,7 @@ def process_other(target_value):
 					fa = pysam.FastaFile(fafile)
 					name =CHRn + ":" + str(int(t2tpos[0])) + "-" + str(int(t2tpos[1]))
 					addlist=[CHRn,t2tpos[0],t2tpos[1],trflis[2],motif,cn,target_value,lefseqnew+"*******"+insfanew1+"*******",insfanew1,nanclus,splice1,keyNod,keylis]
-					othervntr.append(addlist)
+					othervntr.append(addlist + [trflis[7]])
 				if ((int(trflis[0]) >= splice1[0])):
 					motif=trflis[13]
 					cn=trflis[3]
@@ -679,9 +679,9 @@ def process_other(target_value):
 					fa = pysam.FastaFile(fafile)
 					name =CHRn + ":" + str(int(t2tpos[0])) + "-" + str(int(t2tpos[1]))
 					addlist=[CHRn,t2tpos[0],"INS",trflis[2],motif,cn,target_value,lefseqnew+"*******"+insfanew1+"*******",insfanew1,nanclus,splice1,keyNod,keylis]
-					othervntr.append(addlist)
+					othervntr.append(addlist + [trflis[7]])
 			for ran in range(0,len(result2)):
-				trflis=result2[ran].split(' ')
+				trflis=result2[ran].split()
 				if ((int(trflis[0]) <= splice2[0] and int(trflis[1]) >= splice2[0])):
 					motif=trflis[13]
 					cn=trflis[3]
@@ -694,7 +694,7 @@ def process_other(target_value):
 					fa = pysam.FastaFile(fafile)
 					name =CHRn + ":" + str(t2tpos[0]) + "-" + str(t2tpos[1])
 					addlist=[CHRn,t2tpos[0],t2tpos[1],trflis[2],motif,cn,target_value,"*******"+insfanew2+"*******"+rightseqnew,insfanew2,nanclus,splice2,keyNod1,keylis]
-					othervntr.append(addlist)
+					othervntr.append(addlist + [trflis[7]])
 				if ((int(trflis[1]) <= splice2[0])):
 					motif=trflis[13]
 					cn=trflis[3]
@@ -707,7 +707,7 @@ def process_other(target_value):
 					fa = pysam.FastaFile(fafile)
 					name =CHRn + ":" + str(t2tpos[0]) + "-" + str(t2tpos[1])
 					addlist=[CHRn,t2tpos[0],"INS",trflis[2],motif,cn,target_value,"*******"+insfanew2+"*******"+rightseqnew,insfanew2,nanclus,splice2,keyNod1,keylis]
-					othervntr.append(addlist)
+					othervntr.append(addlist + [trflis[7]])
 	return othervntr
 
 def makefasta(input_file,allseq):
@@ -717,8 +717,7 @@ def makefasta(input_file,allseq):
         fasta_path = os.path.abspath(f.name)
         f.write('>sequence\n')
         f.write(allseq + '\n')
-    command = ['trf', fasta_path, '2', '7', '7', '80', '10', '50', '500',
-               '-h', '-l', '20', '-ngs']
+    command = ['trf', fasta_path, *TRF_ARGS]
     try:
         result = subprocess.run(command, check=True, text=True, capture_output=True)
     except subprocess.CalledProcessError as exc:
@@ -734,41 +733,8 @@ def makefasta(input_file,allseq):
         ) from exc
     else:
         os.remove(fasta_path)
-    return [item for item in result.stdout.split('\n')[1:] if item]
-
-
-def findt2tloc(seq, T2T, T2Trev, t2ts):
-    res1 = edlib.align(seq, T2T, mode='HW', task="path")
-    l1="FALSE"
-    for loc in res1['locations']:
-        if (loc[1] - loc[0] + 1)/len(seq)>=0.95:
-            l1="TRUE"
-            t2tsn1 = t2ts + loc[0]
-            t2ten1 = t2ts + loc[1]+1         
-    res2 = edlib.align(seq, T2Trev, mode='HW', task="path")
-    l2="FALSE"
-    for loc in res2['locations']:
-        if (loc[1] - loc[0] + 1)/len(seq)>=0.95:
-            l2="TRUE"
-            t2tsn2 = t2ts + (len(T2Trev)-loc[1])-1
-            t2ten2 = t2ts + (len(T2Trev)-loc[0])
-            break
-    if l1=="TRUE" and l2=="TRUE":
-        if res1['editDistance']>res2['editDistance']:
-            return t2tsn2, t2ten2
-        else:
-            return t2tsn1, t2ten1
-    if l1=="TRUE" and l2=="FALSE":
-        return t2tsn1, t2ten1
-    if l1=="FALSE" and l2=="TRUE":
-        return t2tsn2, t2ten2
-    if l1=="FALSE" and l2=="FALSE":
-        return None
-    
-    
-
-
-
+    return [line for line in result.stdout.splitlines()[1:]
+            if line.strip() and keep_trf_hit(line.split())]
 
 
 pro=args.p
@@ -778,8 +744,6 @@ allCON = defaultdict(dict)
 
 for sams in range(len(split_lists)): # for samlis in split_lists:
 	samlisid=sams
-	if os.path.exists("reg_" + str(samlisid) + 'other.copynumber.csv'):
-		continue
 	allPA=[]
 	graphvntr=[]
 	samlis=split_lists[sams]

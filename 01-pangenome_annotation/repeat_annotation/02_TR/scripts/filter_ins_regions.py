@@ -15,11 +15,10 @@ csv.field_size_limit(sys.maxsize)
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--cohort',choices=['APG','HPRC2'],required=True)
     for name in ('input','prepared','output'):
         parser.add_argument('--'+name,type=Path,required=True)
     args=parser.parse_args()
-    ref=Regions(reference_mask(args.cohort))
+    ref=Regions(reference_mask())
     args.output.parent.mkdir(parents=True,exist_ok=True)
     counts=Counter()
     parent_map={}
@@ -43,9 +42,9 @@ def main():
                     raise ValueError('Missing reference insertion provenance for '+row['record_id'])
                 excluded=[]
                 for parent in parents:
-                    _,cohort,chrom,position=parent.split('::')
-                    if cohort!=args.cohort:
-                        raise ValueError('Parent cohort mismatch')
+                    prefix,chrom,position=parent.split('::')
+                    if prefix!='INS':
+                        raise ValueError('Invalid parent INS ID')
                     if ref.contains_point(chrom,int(position)):
                         excluded.append(parent)
                 reason=''
@@ -62,8 +61,8 @@ def main():
                         chroms={region[2]}
                     if len(chroms)!=1:
                         raise ValueError('Ambiguous source contig')
-                    reason=sample_overlap(args.cohort,row['sample'],next(iter(chroms)),int(row['source_start']),int(row['source_end']))
-                    masks_used.update(map(str,sample_mask_paths(args.cohort,row['sample'])))
+                    reason=sample_overlap(row['sample'],next(iter(chroms)),int(row['source_start']),int(row['source_end']))
+                    masks_used.update(map(str,sample_mask_paths(row['sample'])))
                 if reason:
                     counts['excluded_'+reason]+=1
                     aw.writerow(dict(record_id=row['record_id'],sample=row['sample'],action='excluded',reason=reason,removed_parent_INS_ids=','.join(excluded)))
@@ -88,10 +87,10 @@ def main():
         (work/'retained.tsv').replace(args.output)
         (work/'audit.tsv').replace(args.output.with_suffix('.audit.tsv'))
     provenance=[dict(path=p,bytes=Path(p).stat().st_size,mtime_ns=Path(p).stat().st_mtime_ns) for p in sorted(masks_used)]
-    summary=dict(cohort=args.cohort,counts=dict(counts),mask_files=provenance,
+    summary=dict(counts=dict(counts),mask_files=provenance,
         rule='Exclude reference INS anchor in sat.refine, or any positive source TR overlap with acrocentric/satellite masks; no clipping.')
     args.output.with_suffix('.summary.json').write_text(json.dumps(summary,indent=2))
-    print(json.dumps(dict(cohort=args.cohort,counts=dict(counts))),flush=True)
+    print(json.dumps(dict(counts=dict(counts))),flush=True)
 
 
 if __name__=='__main__':

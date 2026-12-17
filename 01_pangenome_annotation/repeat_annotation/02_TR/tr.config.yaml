@@ -1,0 +1,37 @@
+# Relative paths are resolved from this YAML file.
+shared_output_dir: /path/to/graph_preparation_output
+output_dir: results/03_TR
+
+
+tr_parameters:
+  overlap:
+    min_fraction: 0.5  # Shared threshold for deduplication and overlap labels
+  motif:
+    min_motif_bp: 2      # REF, INS and Other: motif length >= 2 bp
+    max_tr_bp: 10000     # Candidate length < limit, CN search windows <= limit (bp)
+    max_edit_ratio: 0.2
+    gap_tolerance: 0.3
+  # Candidate discovery and INS localization only.
+  trf:
+    match: 2
+    mismatch: 7
+    indel: 7
+    match_probability: 80
+    indel_probability: 10
+    min_score: 50
+    max_period: 500
+    max_tr_length_million: 20
+  parallel:
+    chrom_parallel: 2   # Concurrent chromosome jobs
+    ref_threads: 20
+    candidate_threads: 8
+    motif_threads: 4
+    sample_parallel: 8  # Concurrent recount batches across INS and Other
+    sample_threads: 1   # Threads reserved per active batch
+    batch_size: 5       # Samples processed sequentially in each batch
+  # Snakemake scheduling reservations in MB.
+  memory:
+    total_mb: 64000
+    chrom_mb: 16000
+    sample_mb: 4000
+    other_mb: 2000

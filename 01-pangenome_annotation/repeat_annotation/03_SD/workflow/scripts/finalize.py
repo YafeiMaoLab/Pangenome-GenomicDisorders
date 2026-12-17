@@ -8,9 +8,10 @@ import json
 from pathlib import Path
 from collections import defaultdict, Counter
 import region_core as core
-from sd_status_classifier import classify, coordinate
 
-LABELS = ['PASS', 'FAIL', 'MERGED', 'DUP', '.', 'REGION_EXCLUDED']
+
+LABELS = {'PASS': 'present', 'FAIL': 'absent', 'MERGED': 'ambiguous',
+          'DUP': 'ambiguous', '.': '.', 'REGION_EXCLUDED': '.'}
 
 def key(r):
     return tuple(sorted((r['A'], r['B'])))
@@ -56,62 +57,55 @@ def finalize_sample(cfg, sample, out):
             original[k].append(r); found.add(k)
     if found != set(changes):
         raise ValueError('Recovery has no real retained SD evidence')
-    (out/'header').write_text('\t'.join(schema)+'\n')
+    final = root / 'final_results' / 'samples'
+    final.mkdir(parents=True, exist_ok=True)
     with (out/'ALL.SD.refined.init').open('w') as f:
         w = csv.DictWriter(f, schema, delimiter='\t', lineterminator='\n')
         w.writerows(r for rows in original.values() for r in rows)
-    core.REGION_ROOT = Path(cfg['region_root'])
-    masks = core.Masks(cfg.get('region_cohort', cfg['cohort']))
-    kept = {}; decisions = {}; audits = []
+    mask = core.ReferenceMask(cfg)
+    kept = {}
+    audits = []
+
+    def assess(pair):
+        ends = [mask.check(anchor) for anchor in pair]
+        reasons = [side + "_OVERLAP_MASK" for side, end in zip(("A", "B"), ends)
+                   if end["overlap_mask"]]
+        return ends, reasons
+
     for k, rows in original.items():
-        retained = []; removed = 0; why = set()
+        (a, b), reasons = assess(k)
+        if not reasons:
+            kept[k] = rows
         for members in core.groups(rows):
             c = core.candidate([n for r,n in members], .75)
-            a,b = masks.check(c['a']), masks.check(c['b'])
-            keep = a['keep'] and b['keep']; reasons = []
-            for side, e in [('end1',a),('end2',b)]:
-                if not e['fully_covered_C']: reasons.append(side+'_NOT_FULLY_COVERED_C')
-                if e['overlap_AB']: reasons.append(side+'_OVERLAP_AB')
-            if keep: retained.extend(r for r,n in members)
-            else: removed += 1; why.update(reasons)
-            audits.append(dict(A=k[0], B=k[1], candidate=c, end1=a, end2=b, keep=keep, reasons=reasons))
-        kept[k] = retained; decisions[k] = (removed, sorted(why))
-    mapping = defaultdict(lambda: [0,0,set()])
-    no_sd = {key(r) for r in states if r['status'] != '.' and key(r) not in original}
-    for rel in ['02_refSD/sam_cor/2_ALIGN','03_nonref/02_ITER/3_PAIR_PATH','03_nonref/03_DUP/3_PAIR_PATH']:
-        p = run/rel/sample/'AL_sim_delnosam.txt'
-        if not p.exists(): continue
-        for line in p.read_text().splitlines():
-            v = line.split('\t')
-            if len(v) != 10: raise ValueError('Bad mapping row: '+str(p))
-            k = tuple(sorted(v[:2]))
-            if k not in no_sd: continue
-            a=(v[2],coordinate(v[4]),coordinate(v[5])); b=(v[6],coordinate(v[8]),coordinate(v[9]))
-            if a[1]>=a[2] or b[1]>=b[2]: continue
-            ends = [masks.check(a),masks.check(b)]
-            mapping[k][0]+=1; mapping[k][1]+=int(all(e['keep'] for e in ends))
-            for side,e in zip(['end1','end2'],ends):
-                if not e['fully_covered_C']: mapping[k][2].add(side+'_NOT_FULLY_COVERED_C')
-                if e['overlap_AB']: mapping[k][2].add(side+'_OVERLAP_AB')
+            audits.append(dict(A=k[0], B=k[1], candidate=c, end1=a, end2=b,
+                               keep=not reasons, reasons=reasons))
     for r in states:
-        k=key(r); old=r['status']; new=old; assessment='UNCHANGED_DOT' if old=='.' else 'UNKNOWN_NO_COORDINATES'; reason=''
-        if old != '.':
-            if k in original:
-                removed, reasons = decisions[k]; reason=','.join(reasons)
-                if not kept[k]: new='REGION_EXCLUDED'; assessment='ALL_SD_CANDIDATES_EXCLUDED'
-                elif removed: new=classify(kept[k],threshold=.75)['status']; assessment='PARTIAL_CANDIDATES_EXCLUDED_RECLASSIFIED'
-                else: assessment='ALL_SD_CANDIDATES_RETAINED'
-            elif k in mapping:
-                n, passed, reasons=mapping[k]; reason=','.join(sorted(reasons))
-                assessment='MAPPING_RETAINED_NO_SD' if passed else 'ALL_MAPPINGS_EXCLUDED_NO_SD'
-                if not passed: new='REGION_EXCLUDED'
-            if old in ['PASS','DUP'] and k not in original:
-                raise ValueError('Qualified pair has no SD evidence: '+str(k))
-        r.update(status=new,region_original_status=old,region_assessment=assessment,region_reason=reason,region_SD_rows=str(len(kept.get(k,[]))),refine_recovered_pair=str(k in changes))
+        k = key(r)
+        old = r["status"]
+        if old in ("PASS", "DUP") and k not in original:
+            raise ValueError("Qualified pair has no SD evidence: " + str(k))
+        _, reasons = assess((r["A"], r["B"])) if old != "." else ([], [])
+        assessment = "UNCHANGED_DOT" if old == "." else "MASK_DISABLED"
+        if reasons:
+            assessment = "REFERENCE_MASK_OVERLAP"
+        elif old != "." and cfg.get("mask"):
+            assessment = "NO_REFERENCE_MASK_OVERLAP"
+        r.update(status="REGION_EXCLUDED" if reasons else old, region_original_status=old,
+                 region_assessment=assessment, region_reason=",".join(reasons),
+                 region_SD_rows=str(len(kept.get(k, []))), refine_recovered_pair=str(k in changes))
     extra=['region_original_status','region_assessment','region_reason','region_SD_rows','refine_recovered_pair']
     writecsv(out/'completed.csv', fields+extra, states)
-    with (out/'ALL.SD.init').open('w') as f:
-        csv.DictWriter(f,schema,delimiter='\t',lineterminator='\n').writerows(r for rows in kept.values() for r in rows)
+    with (final/f'{sample}_SD.init').open('w') as f:
+        from sd_positions import missing_rows
+        writer = csv.DictWriter(f, schema + ['status'], delimiter='\t', lineterminator='\n', restval='.')
+        writer.writeheader()
+        for k, rows in kept.items():
+            status = LABELS[states_by_key[k]['status']] if k in states_by_key else '.'
+            for row in rows:
+                writer.writerow(dict(row, status=status))
+        for row in missing_rows(run, sample, states_by_key.keys() - kept.keys()):
+            writer.writerow(dict(row, status=LABELS[states_by_key[key(row)]['status']]))
     with gzip.open(out/'candidate_region_audit.jsonl.gz','wt') as f:
         for a in audits: f.write(json.dumps(a)+'\n')
     pass_keys={key(r) for r in states if r['status']=='PASS'}
@@ -127,7 +121,7 @@ def readcsv_tsv(p):
         r=csv.DictReader(f,delimiter='\t'); return r.fieldnames,list(r)
 
 def matrix(cfg):
-    root=Path(cfg['outdir']); dest=root/'matrix'; dest.mkdir(exist_ok=True)
+    root=Path(cfg['outdir']); dest=root/'final_results/matrix'; dest.mkdir(parents=True,exist_ok=True)
     # Keep changes only: the full 917-sample matrix has over 100 million cells.
     states={}
     for s in cfg['samples']:
@@ -146,11 +140,10 @@ def matrix(cfg):
         states[s]=updates
     excluded=set(cfg['reference_samples'])
     if not excluded <= set(cfg['samples']): raise ValueError('Reference columns absent from cohort')
-    counts=defaultdict(Counter); pair_counts=[]; n=0
-    with (root/'pairwise/all_samples.anchor_status.csv').open(newline='') as f, (dest/'SD.matrix').open('w',newline='') as g, (dest/'SD.with_AF.matrix').open('w',newline='') as af:
+    with (root/'pairwise/all_samples.anchor_status.csv').open(newline='') as f, (dest/'SD.with_AF.matrix').open('w',newline='') as af:
         rd=csv.reader(f); header=next(rd); samples=header[2:]
         if set(samples)!=set(states): raise ValueError('Cohort mismatch')
-        w=csv.writer(g); aw=csv.writer(af); w.writerow(header); aw.writerow(header+['AF'])
+        aw=csv.writer(af); aw.writerow(header+['AF'])
         for row in rd:
             k=tuple(sorted(row[:2])); values=[]
             for s,old in zip(samples,row[2:]):
@@ -159,13 +152,9 @@ def matrix(cfg):
                 new=change[1] if change else old
                 if old=='.' and new!='.': raise ValueError('Original dot changed')
                 if new not in LABELS: raise ValueError('Unknown state '+new)
-                values.append(new); counts[s][new]+=1
+                values.append(new)
             cc=Counter(v for s,v in zip(samples,values) if s not in excluded)
             denominator=sum(cc[x] for x in ['PASS','FAIL','MERGED','DUP'])
             freq=format(cc['PASS']/denominator,'.12g') if denominator else '0'
-            w.writerow(row[:2]+values); aw.writerow(row[:2]+values+[freq]); n+=1
-            pc=Counter(values); pair_counts.append(dict(A=row[0],B=row[1],**{x:pc[x] for x in LABELS}))
+            aw.writerow(row[:2]+[LABELS[v] for v in values]+[freq])
     if any(states.values()): raise ValueError('Completed keys absent from base matrix')
-    writecsv(dest/'status_counts.csv',['sample']+LABELS,[dict(sample=s,**{x:counts[s][x] for x in LABELS}) for s in samples])
-    writecsv(dest/'pair_status_counts.csv',['A','B']+LABELS,pair_counts)
-    (dest/'summary.json').write_text(json.dumps(dict(pairs=n,samples=samples,reference_samples=sorted(excluded),AF='PASS/(PASS+FAIL+MERGED+DUP)',zero_denominator_AF=0),indent=2)+'\n')

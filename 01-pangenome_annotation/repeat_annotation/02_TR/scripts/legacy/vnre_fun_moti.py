@@ -74,15 +74,28 @@ def find_non_continuous_intervals(refstart,refend,points,len_motif):
 
 
 
-def cal_cn1(alllenlist,motif_len,tolerance):
-	all_tuples = [tup for sublist in alllenlist for tup in sublist]
-	sorted_tuples = sorted(all_tuples)
-	endtup=tuple_process(sorted_tuples,motif_len)
-	endtupall=sorted(integrate_fragmentedmotif(endtup,motif_len,tolerance))
-	cn=len(endtupall)
-	news=endtupall[0][0]
-	newe=endtupall[-1][1]
-	return cn,news,newe,endtupall
+def cal_cn1(alllenlist, motif_len, tolerance, core=None):
+    hits = sorted(hit for group in alllenlist for hit in group)
+    if not hits:
+        return None
+    runs = tuple_process(hits, motif_len)
+    if core is None:
+        best = sorted(integrate_fragmentedmotif(runs, motif_len, tolerance))
+    else:
+        # A permitted gap between copies belongs to the merged TR span.
+        # Hits use inclusive ends. A zero-width BED core is a breakpoint.
+        best = []
+        for seed in runs:
+            merged = integrate_fragmentedmotif(runs, motif_len, tolerance, seed)
+            if len(merged) <= len(best):
+                continue
+            if merged[0][0] < core[1] and merged[-1][1] >= core[0]:
+                best = merged
+                if len(best) == len(hits):
+                    break
+        if not best:
+            return None
+    return len(best), best[0][0], best[-1][1], best
 
 
 def process_vamos(store):
@@ -100,9 +113,9 @@ def process_vamos(store):
             save.append(m)
     return save
 
-def integrate_fragmentedmotif(tuplist,motiflen,tolerance):
+def integrate_fragmentedmotif(tuplist,motiflen,tolerance,seed=None):
 	x=tuplist
-	longest_key = max(x, key=lambda k: len(x[k]))
+	longest_key = seed if seed is not None else max(x, key=lambda k: len(x[k]))
 	initlongest_key=longest_key
 	nowlen=len(x[longest_key])
 	nowlist=[]
@@ -171,8 +184,8 @@ def makefasta(input_file,allseq):
 	with open(input_file, 'w') as f:
 		f.write('>sequence\n')  # 描述行
 		f.write(allseq+ '\n')
-	trf_command = f'trf {input_file}  2 7 7 80 10 50 500 -h -l 20 -ngs'
-	result = subprocess.run(['bash', '-c', trf_command], check=True, text=True, capture_output=True)
+	from tr_motif import TRF_ARGS
+	result = subprocess.run(['trf', input_file, *TRF_ARGS], check=True, text=True, capture_output=True)
 	result=result.stdout.split('\n')
 	result=[item for item in result[1:] if item]
 	return result

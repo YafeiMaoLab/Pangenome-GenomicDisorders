@@ -128,9 +128,9 @@ def prepare(cfg,screen_dir,out):
 def annotate(cfg,fasta,out):
  out.mkdir(parents=True,exist_ok=True);tool=Path(cfg['tool_bin']);env=dict(os.environ);env['PATH']=str(tool)+':'+env.get('PATH','')
  with (out/'trf.dat').open('w') as f,(out/'trf.log').open('w') as err:
-  result=subprocess.run([str(tool/'trf'),str(fasta),'2','7','7','80','10','50','500','-h','-l','20','-ngs'],cwd=out,stdout=f,stderr=err,env=env,check=True)
+  result=subprocess.run(['trf',str(fasta),'2','7','7','80','10','50','500','-h','-l','20','-ngs'],cwd=out,stdout=f,stderr=err,env=env,check=True)
  with (out/'repeatmasker.log').open('w') as f:
-  subprocess.run([str(tool/'RepeatMasker'),'-s','-xsmall','-e','ncbi','-species','human','-pa','1','-dir',str(out),str(fasta)],cwd=out,stdout=f,stderr=subprocess.STDOUT,env=env,check=True)
+  subprocess.run(['RepeatMasker','-s','-xsmall','-e','ncbi','-species','human','-pa','1','-dir',str(out),str(fasta)],cwd=out,stdout=f,stderr=subprocess.STDOUT,env=env,check=True)
  if not (out/'regions.fa.out').exists():raise RuntimeError('RepeatMasker output missing')
  writejson(out/'complete.json',dict(complete=True,trf_exit=result.returncode,fasta=str(fasta)))
 

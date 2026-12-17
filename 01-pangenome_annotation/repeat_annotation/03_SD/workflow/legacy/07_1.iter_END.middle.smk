@@ -21,9 +21,6 @@ candi_dir=config['candi_dir'] ###之前complex region decomposition对应的结�
 base_dir=config['base_dir']
 script_dir=config['script_dir']
 data_dir=config['data_dir']
-regpara=config['reg']
-cen_mask=config['cen']
-acro_mask=config['acro']
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
 VCF=config["vcf"]
@@ -52,9 +49,7 @@ if config.get("chromosomes"):
 
 
 
-T2Tsate=config["satellite_bed"]
 rm=base_dir+"/01_intersim/RM.bed"
-RMsoft=config["repeatmasker_dir"]
 
 
 ALLSAM=name ###including reference

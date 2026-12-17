@@ -134,10 +134,10 @@ break
     sample=args[2]
     path="/home/jmhan/pangenome/SD/callSD/callSDnew0.05/cigar_call.py"
     path=args[3]
-    command1=paste("bash -c 'minimap2 -c --eqx <(samtools faidx ",sample," ",str1,") <(samtools faidx ",sample," ",str2,") -A 5 -B 4 -O 40 -E 1 -s 3000 -t 12 -o a.paf && python ",path," --paf a.paf --o a.txt'",sep="")
-    #command1=paste("bash -c 'minimap2 -c --eqx <(samtools faidx ~/breakpoints/chm13v2.0.fa ",str1,") <(samtools faidx ~/breakpoints/chm13v2.0.fa ",str2,") -A 5 -B 4 -O 40 -E 1 -s 3000 -t 12 -o a.paf && python /home/jmhan/pangenome/SD/callSD/callSDnew0.05/cigar_call.py --paf a.paf --o a.txt'",sep="")
-    command <- "bash -c 'minimap2 -c --eqx <(samtools faidx ~/breakpoints/chm13v2.0.fa chr15:166487-222187) <(samtools faidx ~/breakpoints/chm13v2.0.fa chr22:226908-284237) -A 5 -B 4 -O 40 -E 1 -s 3000 -t 12 -o a.paf && python /home/jmhan/pangenome/SD/callSD/callSDnew0.05/cigar_call.py --paf a.paf --o a.txt'"
-    system(command1,intern = FALSE)
+    command1=paste("bash -c 'python \"",args[4],"\" minimap2 <(samtools faidx ",sample," ",str1,") <(samtools faidx ",sample," ",str2,") -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 -c --eqx > a.paf && python ",path," --paf a.paf --o a.txt'",sep="")
+    #command1=paste("bash -c 'minimap2 -c --eqx <(samtools faidx ~/breakpoints/chm13v2.0.fa ",str1,") <(samtools faidx ~/breakpoints/chm13v2.0.fa ",str2,") -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 -c --eqx > a.paf && python /home/jmhan/pangenome/SD/callSD/callSDnew0.05/cigar_call.py --paf a.paf --o a.txt'",sep="")
+    command <- "bash -c 'minimap2 -c --eqx <(samtools faidx ~/breakpoints/chm13v2.0.fa chr15:166487-222187) <(samtools faidx ~/breakpoints/chm13v2.0.fa chr22:226908-284237) -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 -c --eqx > a.paf && python /home/jmhan/pangenome/SD/callSD/callSDnew0.05/cigar_call.py --paf a.paf --o a.txt'"
+    if (system(command1, intern = FALSE) != 0) stop("SD realignment failed")
     output1 <- system("cat a.txt|wc -l", intern = TRUE)
     if(output1=="1"){
       next

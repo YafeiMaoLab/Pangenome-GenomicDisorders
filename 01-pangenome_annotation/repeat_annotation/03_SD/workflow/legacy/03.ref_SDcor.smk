@@ -1,11 +1,10 @@
+sd_aligner = workflow.basedir + "/../scripts/refine_alignment.py"
 graph_anchor=config["graph_anchor"]
 import os, re
 candi_dir=config['candi_dir'] ###之前complex region decomposition对应的结果
 base_dir=config['base_dir']
 script_dir=config['script_dir']
 data_dir=config['data_dir']
-regpara=config['reg']
-cen_mask=config['cen']
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
 VCF=config["vcf"]
@@ -220,8 +219,8 @@ rule minimap2:
                 meryl count k=15 output ${{prefix}}_DB $prefix.A.fa
                 meryl print greater-than distinct=0.9998 ${{prefix}}_DB > ${{prefix}}_repetitive_k15.txt
                 samtools faidx {input.fa1} $(cat {minimap_dir}/$prefix.right |awk '{{print $4":"$5"-"$6}}') >$prefix.B.fa
-                winnowmap -k 15  -W ${{prefix}}_repetitive_k15.txt  -c --eqx  -A 5 -B 4 -O 40 -E 1   -s 3000   -t {threads}  $prefix.A.fa $prefix.B.fa >> {output.paf2}
-                #minimap2 -c --eqx <(samtools faidx {input.fa2} "$col1:$col2-$col3") <(samtools faidx {input.fa1} $(cat {minimap_dir}/$prefix.right |awk '{{print $4":"$5"-"$6}}'))   -A 5 -B 4 -O 40 -E 1 -s 3000 -t 12 >> {output.paf2}
+                python {sd_aligner:q} winnowmap $prefix.A.fa $prefix.B.fa -k 15  -W ${{prefix}}_repetitive_k15.txt  -c --eqx  -A 5 -B 4 -O 40 -E 1   -s 1000   -t {threads} >> {output.paf2}
+                #minimap2 -c --eqx <(samtools faidx {input.fa2} "$col1:$col2-$col3") <(samtools faidx {input.fa1} $(cat {minimap_dir}/$prefix.right |awk '{{print $4":"$5"-"$6}}'))   -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 >> {output.paf2}
             done < {minimap_dir}/$prefix.left
         fi
 
@@ -236,8 +235,8 @@ rule minimap2:
             meryl count k=15 output ${{prefix}}_DB ${{prefix}}.A.fa
             meryl print greater-than distinct=0.9998 ${{prefix}}_DB > ${{prefix}}_repetitive_k15.txt
             samtools faidx {input.fa1} $(cat {minimap_dir}/${{prefix}}.right |awk '{{print $4":"$5"-"$6}}') >$prefix.B.fa
-            winnowmap -k 15  -W ${{prefix}}_repetitive_k15.txt  -c --eqx  -A 5 -B 4 -O 40 -E 1   -s 3000   -t {threads}  $prefix.A.fa $prefix.B.fa -r 1000,1000 -P >> {output.paf1}   
-            #minimap2 -c --eqx <(samtools faidx {input.fa2} "$col1:$col2-$col3")  <(samtools faidx {input.fa1} $(cat {minimap_dir}/$prefix.right |awk '{{print $4":"$5"-"$6}}'))  -A 5 -B 4 -O 40 -E 1 -s 3000 -t 12 -r 1000,1000 -P >> {output.paf1}
+            python {sd_aligner:q} winnowmap $prefix.A.fa $prefix.B.fa -k 15  -W ${{prefix}}_repetitive_k15.txt  -c --eqx  -A 5 -B 4 -O 40 -E 1   -s 1000   -t {threads} -r 1000,1000 -P >> {output.paf1}   
+            #minimap2 -c --eqx <(samtools faidx {input.fa2} "$col1:$col2-$col3")  <(samtools faidx {input.fa1} $(cat {minimap_dir}/$prefix.right |awk '{{print $4":"$5"-"$6}}'))  -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 -r 1000,1000 -P >> {output.paf1}
             done < {minimap_dir}/$prefix.left
         fi
 
@@ -278,7 +277,7 @@ rule minimap:
             while IFS=$'\\t' read -r col1 col2 col3
             do
                 awk -v col1="$col1" -v col2="$col2" -v col3="$col3" '$1==col1 && $2==col2 && $3==col3' {minimap_dir}/$prefix.other.bed > {minimap_dir}/$prefix.right
-                minimap2 -c --eqx  <(samtools faidx {input.fa2} "$col1:$col2-$col3") <(samtools faidx {input.fa1} $(cat {minimap_dir}/$prefix.right |awk '{{print $4":"$5"-"$6}}'))  -A 5 -B 4 -O 40 -E 1 -s 3000 -t {threads} >> {output.paf2}
+                python {sd_aligner:q} minimap2  <(samtools faidx {input.fa2} "$col1:$col2-$col3") <(samtools faidx {input.fa1} $(cat {minimap_dir}/$prefix.right |awk '{{print $4":"$5"-"$6}}'))  -c --eqx -A 5 -B 4 -O 40 -E 1 -s 1000 -t {threads} >> {output.paf2}
             done < {minimap_dir}/$prefix.left
         fi
         echo "B"
@@ -289,7 +288,7 @@ rule minimap:
         while IFS=$'\\t' read -r col1 col2 col3
         do
             awk -v col1="$col1" -v col2="$col2" -v col3="$col3" '$1==col1 && $2==col2 && $3==col3' {minimap_dir}/$prefix.inter.bed > {minimap_dir}/$prefix.right
-            minimap2 -c --eqx  <(samtools faidx {input.fa2} "$col1:$col2-$col3")  <(samtools faidx {input.fa1} $(cat {minimap_dir}/$prefix.right |awk '{{print $4":"$5"-"$6}}')) -A 5 -B 4 -O 40 -E 1 -s 3000 -t {threads} -r 1000,1000 -P >> {output.paf1}
+            python {sd_aligner:q} minimap2  <(samtools faidx {input.fa2} "$col1:$col2-$col3")  <(samtools faidx {input.fa1} $(cat {minimap_dir}/$prefix.right |awk '{{print $4":"$5"-"$6}}')) -c --eqx -A 5 -B 4 -O 40 -E 1 -s 1000 -t {threads} -r 1000,1000 -P >> {output.paf1}
         done < {minimap_dir}/$prefix.left
         fi
         """
@@ -351,7 +350,7 @@ rule run_refine1:
     output:
         "{minimap_dir}/res/part1_{d1}.txt"
     shell:
-        "python {script_dir}/ref_SD/SD_cordi/scripts/refine1.py  --i {input} --o {output} --fa {ref_fa}"
+        "python {script_dir}/ref_SD/SD_cordi/scripts/refine1.py  --i {input} --o {output} --fa {ref_fa} --aligner {sd_aligner:q}"
 
 rule run_refine2:
     input:
@@ -359,7 +358,7 @@ rule run_refine2:
     output:
         "{minimap_dir}/res/part2_{d2}.txt"
     shell:
-        "python {script_dir}/ref_SD/SD_cordi/scripts/refine1.py   --i {input} --o {output} --fa {ref_fa}"
+        "python {script_dir}/ref_SD/SD_cordi/scripts/refine1.py   --i {input} --o {output} --fa {ref_fa} --aligner {sd_aligner:q}"
 
 
 rule check_al_gene:

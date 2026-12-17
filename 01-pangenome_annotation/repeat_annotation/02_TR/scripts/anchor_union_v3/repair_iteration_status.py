@@ -3,10 +3,10 @@ import argparse,csv,json,sys,subprocess
 from pathlib import Path
 from collections import Counter
 B=Path(__file__).resolve().parents[1];sys.path.insert(0,str(B))
-from iteration_limit_policy import iteration_limit_info
+from iteration_limit_policy import iteration_limit_info, limit_status
 from ins_region_masks import sample_overlap
 p=argparse.ArgumentParser()
-for k in ['input','old','output','kind','cohort','sample']:p.add_argument('--'+k,required=True)
+for k in ['input','old','output','kind','sample']:p.add_argument('--'+k,required=True)
 p.add_argument('--preserve-old-called',action='store_true')
 a=p.parse_args();source=Path(a.input);out=Path(a.output)
 if source.resolve()==out.resolve():raise ValueError('Use a distinct output path; original result is preserved')
@@ -18,7 +18,7 @@ def reusable(r):
   if float(r['CN'])<=0:return False
   lo=int(r.get('legacy_called_start',r.get('sample_start','')))-1;hi=int(r.get('legacy_called_end',r.get('sample_end','')))
  except (ValueError,TypeError):return False
- return lo>=0 and hi>lo and not sample_overlap(a.cohort,a.sample,r['sample_contig'],lo,hi)
+ return lo>=0 and hi>lo and not sample_overlap(a.sample,r['sample_contig'],lo,hi)
 
 with source.open() as h,out.open('w') as oh:
  reader=csv.DictReader(h,delimiter='\t');w=csv.DictWriter(oh,fieldnames=reader.fieldnames,delimiter='\t');w.writeheader()
@@ -30,15 +30,15 @@ with source.open() as h,out.open('w') as oh:
     except (ValueError,TypeError):return 0.
    options=[r.get('forward_CN','0'),r.get('reverse_CN','0')];best=max(options,key=value);stable=r.get('raw_CN',best)
    info=iteration_limit_info(audits[uid],stable);newaudit[uid]=info
-   if r['status']=='iteration_limit_50':
+   if r['status'].startswith('iteration_limit_'):
     matched=value(stable)>0;accept=False
     if matched:
      lo,hi=int(r['window_start']),int(r['window_end']);cs,ce=int(r['legacy_called_start']),int(r['legacy_called_end']);accept=cs<=hi and ce>lo
      r['status']='called' if accept else ('outside_initial_window_review' if a.kind=='INS' else 'match_outside_window')
-     masked=sample_overlap(a.cohort,a.sample,r['sample_contig'],max(0,cs-1),ce)
+     masked=sample_overlap(a.sample,r['sample_contig'],max(0,cs-1),ce)
      if masked:r['status']='masked_target_match_'+masked;accept=False
     else:r['status']='no_call_legacy'
-    if info['invalidates_CN'] and not r['status'].startswith('masked_'):r['status']='iteration_limit_50';accept=False
+    if info['invalidates_CN'] and not r['status'].startswith('masked_'):r['status']=limit_status(info);accept=False
     r['CN']=stable if accept else '.'
    if (r['status'],r['CN'])!=original:counts[original[0]+' -> '+r['status']]+=1
   previous=oldrows.get(uid,{})

@@ -5,7 +5,6 @@ import csv
 import json
 import sys
 import textwrap
-from tr_window_limit import MAX_WINDOW_BP
 from collections import Counter, defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,11 +16,18 @@ import pysam
 from Bio.Seq import Seq
 
 from recount_existing import patch_legacy
-from iteration_limit_policy import iteration_limit_info
+from iteration_limit_policy import iteration_limit_info, limit_status
+from legacy.tr_motif import MOTIF
 
 
 class ExpandedWindowLimit(Exception):
     pass
+
+
+def confirmed_zero(call, forward, reverse):
+    """Both searches finished without a match or a search-limit failure."""
+    return (float(call[2]) == float(forward) == float(reverse) == 0
+            and not call[-1]["invalidates_CN"])
 
 
 def count_windows(rows, starts, ends, fasta, legacy_dir, result, sample, cache_sequences=True, fast_overlap=False, fast_distance=False, cache_distances=False, iterative_motif=False, cache_window_alignments=False):
@@ -33,37 +39,13 @@ def count_windows(rows, starts, ends, fasta, legacy_dir, result, sample, cache_s
     legacy = legacy_dir / 'process_otherpos2.py'
     source = legacy.read_text()
     counter = patch_legacy(source[source.index('def generate_motif_pos'):])
-    # Hard cap is explicit evidence, never disguised as failure to find a motif.
-    counter=counter.replace('for index,row in examin.iterrows():',
-        'for index,row in examin.iterrows():\n    _iteration_limits=[]\n    _no_hit_stops=[]')
-    counter=counter.replace('        lastcn=0', '        lastcn=0\n        cncopy=None')
-    cap="""            if iternum>50:
-                _iteration_limits.append(dict(motif=cnmotif,rounds=50,last_cn=lastcn,
-                    best_candidate_CN=cncopy[0][0] if cncopy is not None else 0))
-                break"""
-    if counter.count('            if iternum>10:\n                break')!=2:
-        raise ValueError('Legacy iteration cap changed')
-    counter=counter.replace('            if iternum>10:\n                break',cap)
-    empty="""            if len(storelist)==0:
-                if iternum>=10 and cncopy is None:
-                    _no_hit_stops.append(dict(motif=cnmotif,rounds=iternum,reason='no_match_first_10_rounds'))
-                    break"""
-    if counter.count('            if len(storelist)==0:')!=2:
-        raise ValueError('Legacy empty-match branches changed')
-    counter=counter.replace('            if len(storelist)==0:',empty)
+    counter = counter.replace('for index,row in examin.iterrows():',
+        'for index,row in examin.iterrows():\n    _no_hit_stops=[]')
+    counter = counter.replace('                    if iternum >= 10:\n                        break',
+        '                    if iternum >= 10:\n                        _no_hit_stops.append(dict(motif=cnmotif,rounds=iternum,reason="no_match_first_10_rounds"))\n                        break')
+    counter = counter.replace('    alldflis.append(poslis)',
+        "    iteration_reports.append(dict(expanded_window_limit=expanded_limit,hit_limit=False,limit_phases=[],no_hit_rounds=10,no_hit_phase_stops=_no_hit_stops))\n    alldflis.append(poslis)")
 
-    counter=counter.replace('    alldflis.append(poslis)',
-        "    iteration_reports.append(dict(limit=50,hit_limit=bool(_iteration_limits),limit_phases=_iteration_limits,no_hit_rounds=10,no_hit_phase_stops=_no_hit_stops))\n    alldflis.append(poslis)")
-
-    # Stop the entire sample/locus before fetching an oversized interval.
-    marker = "    if en>maxlength:\n        en=maxlength\n"
-    if counter.count(marker) != 1:
-        raise ValueError("Legacy contig clipping changed")
-    counter = counter.replace(marker, marker + (
-        "    if en-st+1 > MAX_WINDOW_BP:\n"
-        "        raise ExpandedWindowLimit(dict(start=int(st), end=int(en), "
-        "window_bp=int(en-st+1), round=(iterid+1)//2, direction=trans))\n"
-    ))
     start = counter.index("    ini1=0")
     stop = counter.index("    if ini2==0 and ini1==0:", start)
     counter = (counter[:start] + "    expanded_limit = None\n    try:\n"
@@ -71,8 +53,6 @@ def count_windows(rows, starts, ends, fasta, legacy_dir, result, sample, cache_s
                + "    except ExpandedWindowLimit as exc:\n"
                  "        expanded_limit = exc.args[0]\n        ini1=ini2=0\n"
                + counter[stop:])
-    counter = counter.replace("iteration_reports.append(dict(limit=50,",
-                              "iteration_reports.append(dict(expanded_window_limit=expanded_limit,limit=50,")
     if cache_sequences:
         original = '''    T2TSeq = fa.fetch(region=row['chr']+":"+str(st)+"-"+str(en))
     ref=T2TSeq.upper()
@@ -94,7 +74,7 @@ def count_windows(rows, starts, ends, fasta, legacy_dir, result, sample, cache_s
             'for index,row in examin.iterrows():\n    sequence_cache = {}',
         )
     namespace = {
-        'pd': pd, 'pysam': pysam, 'Seq': Seq, 'json': json, 'iteration_reports':[], 'MAX_WINDOW_BP':MAX_WINDOW_BP, 'ExpandedWindowLimit':ExpandedWindowLimit,
+        'pd': pd, 'pysam': pysam, 'Seq': Seq, 'json': json, 'iteration_reports':[],  'ExpandedWindowLimit':ExpandedWindowLimit,
         'defaultdict': defaultdict, 'Counter': Counter,
         'cal_cn1': cal_cn1, 'expand_motif': expand_motif,
         'process_vamos': process_vamos, 'examin': pd.DataFrame(rows),
@@ -217,7 +197,7 @@ def main():
             writer.writerow([
                 'locus_id', 'unified_motif', 'ref_CN', 'forward_CN', 'reverse_CN',
                 'status', 'ref_contig', 'legacy_called_start', 'legacy_called_end',
-                'called_motifs',
+                'called_motifs', 'window_start', 'window_end',
             ])
             for expected, (locus, call, (index, forward, reverse)) in enumerate(
                 zip(loci, calls, metadata, strict=True)
@@ -233,11 +213,15 @@ def main():
                 if matched:
                     status = 'called' if overlaps else 'match_outside_locus'
                 if call[-1]['invalidates_CN']:
-                    status='iteration_window_exceeds_10kb' if call[-1].get('expanded_window_limit') else 'iteration_limit_50';overlaps=False
+                    status=limit_status(call[-1]);overlaps=False
+                zero = confirmed_zero(call, forward, reverse)
+                if zero:
+                    status = 'confirmed_absent'
                 writer.writerow([
-                    locus['locus_id'], locus['unified_motif'], call[2] if overlaps else '.',
+                    locus['locus_id'], locus['unified_motif'], call[2] if overlaps or zero else '.',
                     forward, reverse, status, call[4],
                     *(call[5:8] if matched else ('', '', '')),
+                    *( (locus['ref_start'], locus['ref_end']) if zero else ('', '') ),
                 ])
         output.replace(args.output)
 

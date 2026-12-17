@@ -4,7 +4,7 @@ import sys, json, subprocess, re
 
 HERE = Path(workflow.basedir).resolve()
 sys.path.insert(0,str(HERE/'workflow/scripts'))
-from driver import load_config, effective_refine, discover, mask_inputs, similarity_config, run_similarity, job_thread_args
+from driver import load_config, effective_refine, discover, similarity_config, run_similarity, job_thread_args
 from finalize import finalize_sample, matrix
 import tasks
 import sample_annotation
@@ -20,15 +20,26 @@ REF = effective_refine(C, HERE)
 wildcard_constraints:
     sample='|'.join(re.escape(s) for s in SAMPLES)
 
+from sd_positions import sample_table, reference_table, mapping_files, TE
+
+FINAL = OUT + '/final_results'
+BLOCKS = FINAL + '/matrix/SD.blocks.positions.tsv.gz'
+ANCHORS = OUT + '/samples/{sample}/SD.anchor_pairs.tsv.gz'
+MANIFEST = (str(Path(C['shared_plan']['output_dir']) / 'graph_preprocess.json')
+            if C.get('shared_plan') else C.get('graph_manifest'))
+
+FINAL_FILES = ["matrix/SD.with_AF.matrix"]
+if MANIFEST:
+    FINAL_FILES.append("matrix/SD.blocks.positions.tsv.gz")
+FINAL_FILES.extend(f"samples/{sample}_SD.init" for sample in SAMPLES)
+FINAL_OUTPUTS = [FINAL + "/" + name for name in FINAL_FILES]
+
 rule all:
-    input:
-        OUT+'/matrix/SD.matrix', OUT+'/matrix/SD.with_AF.matrix',
-        OUT+'/matrix/status_counts.csv', OUT+'/matrix/pair_status_counts.csv',
-        expand(OUT+'/samples/{sample}/PASS.coordinates.csv',sample=SAMPLES)
+    input: FINAL_OUTPUTS, expand(ANCHORS, sample=SAMPLES)
 
 rule configuration:
     output: OUT+'/config.effective.json'
-    params: encoded=json.dumps({k: v for k, v in C.items() if k != "max_job_threads"},sort_keys=True,indent=2)
+    params: encoded=lambda wildcards: json.dumps({k: v for k, v in C.items() if k != "max_job_threads"},sort_keys=True,indent=2)
     run:
         Path(output[0]).parent.mkdir(parents=True,exist_ok=True)
         Path(output[0]).write_text(params.encoded+'\n')
@@ -38,7 +49,7 @@ SIMILARITY = DISCOVERY.get('enabled', False) and DISCOVERY.get('similarity', {})
 SIMILARITY_READY = OUT+'/similarity.ready.json'
 BUBBLE_FILES = []
 BUBBLE_SIM_INPUTS = []
-if C.get("shared_preprocess_config"):
+if C.get("shared_preprocess_config") or C.get("shared_output_dir"):
     include: "workflow/shared_config_preprocess.smk"
 elif C.get("shared_preprocess"):
     include: "workflow/shared_preprocess.smk"
@@ -51,6 +62,21 @@ elif C.get("bubble_preprocess"):
 if DISCOVERY.get("enabled", False):
     include: "workflow/reference_windows.smk"
 
+    rule sd_discovery_mask:
+        input:
+            bed=[C["mask"]] if C["mask"] else [],
+            code=SCRIPT + "/region_core.py"
+        output:
+            DISCOVERY["config"]["mask"]
+        params:
+            reference=C.get("shared_plan", {}).get("reference")
+        run:
+            from region_core import write_discovery_mask
+            write_discovery_mask(C["mask"], output[0], params.reference)
+
+    BUBBLE_SIM_INPUTS.append(DISCOVERY["config"]["mask"])
+    BUBBLE_FILES.append(DISCOVERY["config"]["mask"])
+
 
 if SIMILARITY:
     SIMILARITY_CONFIG = similarity_config(C, HERE)
@@ -59,6 +85,7 @@ if SIMILARITY:
         input:
             cfg=OUT+'/config.effective.json',
             workflow=str(HERE/'workflow/similarity/inter_seg.smk'),
+            scripts=sorted(str(p) for p in (HERE / "workflow/similarity/scripts").rglob("*.py")),
             database=str(Path(SIMILARITY_CONFIG['kmer_db_dir'])/'inter_seg_kmer.pkl'),
             samples=SIMILARITY_CONFIG['sam_lis'],
             bubble=BUBBLE_SIM_INPUTS
@@ -71,6 +98,7 @@ if SIMILARITY:
 if DISCOVERY.get('enabled',False):
     rule discovery:
         input:
+            realigner=SCRIPT+'/refine_alignment.py',
             cfg=OUT+'/config.effective.json',
             similarity=[SIMILARITY_READY] if SIMILARITY else [],
             bubble=BUBBLE_FILES
@@ -102,6 +130,8 @@ rule status:
 PAIR_READY = []
 if C.get("shared_preprocess") or C.get("shared_preprocess_config"):
     PAIR_READY = [SHARED_PAIR_MANIFEST]
+elif C.get("shared_output_dir"):
+    PAIR_READY = [SHARED_READY]
 elif C.get("shared_pairwise_config"):
     SHARED_PAIR_SPEC = Path(C["shared_pairwise_config"])
     SHARED_PAIR_ROOT = Path(C["pair_roots"][0]).parent
@@ -132,7 +162,7 @@ rule pairwise:
         regional_ready=PAIR_READY,
         pairs=[str(p) for r in C['pair_roots'] for p in sorted(Path(r).glob('*.tsv'))],
         names=C.get('cor_name_files',[]),cfg=OUT+'/config.effective.json',
-        code=str(HERE/'workflow/pairwise.smk')
+        code=str(HERE/'workflow/pairwise.smk'),pairwise_script=SCRIPT+'/pipeline.py'
     output:
         matrix=OUT+'/pairwise/all_samples.anchor_status.csv',counts=OUT+'/pairwise/status_counts.csv',
         rows=expand(OUT+'/pairwise/samples/{sample}.completed.csv',sample=SAMPLES)
@@ -157,7 +187,7 @@ rule refine:
         fai=str(Path(C['fasta_dir'])/'{sample}.fa.fai'),
         cfg=OUT+'/config.effective.json',
         code=[SCRIPT+'/tasks.py',SCRIPT+'/sample_annotation.py',SCRIPT+'/sd_status_classifier.py',SCRIPT+'/run_refine.py'],
-        sources=lambda w:[str(p) for p in tasks.source_paths(REF,C['cohort'],w.sample)]
+        sources=lambda w:[str(p) for p in tasks.source_paths(REF,REF['cohorts'][0],w.sample)]
     output:
         summary=OUT+'/refine/{sample}/final/summary.json',
         pairs=OUT+'/refine/{sample}/final/pair_results.tsv',
@@ -172,10 +202,11 @@ rule final_sample:
     input:
         summary=rules.refine.output.summary,pairs=rules.refine.output.pairs,audit=rules.refine.output.audit,
         completed=OUT+'/pairwise/samples/{sample}.completed.csv',
-        code=[SCRIPT+'/finalize.py',SCRIPT+'/region_core.py'],
-        masks=mask_inputs(C)
+        mappings=lambda w: [str(p) for _, p in mapping_files(C['run'], w.sample)],
+        code=[SCRIPT+'/finalize.py',SCRIPT+'/region_core.py',SCRIPT+'/sd_positions.py'],
+        mask=[C["mask"]] if C["mask"] else []
     output:
-        sd=OUT+'/samples/{sample}/ALL.SD.init',header=OUT+'/samples/{sample}/header',
+        sd=FINAL+'/samples/{sample}_SD.init',
         completed=OUT+'/samples/{sample}/completed.csv',coords=OUT+'/samples/{sample}/PASS.coordinates.csv',
         audit=OUT+'/samples/{sample}/candidate_region_audit.jsonl.gz',summary=OUT+'/samples/{sample}/complete.json'
     resources: mem_mb=8000
@@ -187,8 +218,30 @@ rule matrix:
         rows=expand(OUT+'/samples/{sample}/completed.csv',sample=SAMPLES),
         base=rules.pairwise.output.matrix,cfg=OUT+'/config.effective.json',code=SCRIPT+'/finalize.py'
     output:
-        matrix=OUT+'/matrix/SD.matrix',af=OUT+'/matrix/SD.with_AF.matrix',
-        counts=OUT+'/matrix/status_counts.csv',pairs=OUT+'/matrix/pair_status_counts.csv',summary=OUT+'/matrix/summary.json'
+        af=FINAL+'/matrix/SD.with_AF.matrix'
     resources: mem_mb=8000
     run:
         matrix(C)
+
+
+rule sample_anchor_pairs:
+    input:
+        calls=rules.final_sample.output.completed,
+        evidence=rules.final_sample.output.sd,
+        mappings=lambda w: [str(p) for _, p in mapping_files(C['run'], w.sample)],
+        code=SCRIPT+'/sd_positions.py'
+    output: ANCHORS
+    run:
+        sample_table(Path(OUT), C['run'], wildcards.sample, output[0])
+
+if MANIFEST:
+    rule reference_blocks:
+        input:
+            matrix=rules.matrix.output.af,
+            coords=OUT+'/samples/'+C['reference_samples'][0]+'/PASS.coordinates.csv',
+            manifest=MANIFEST,
+            code=[SCRIPT+'/sd_positions.py', str(TE/'reference_positions.py')]
+        output: BLOCKS
+        run:
+            reference_table(Path(FINAL), input.manifest, C['reference_samples'][0],
+                            output[0], C.get('pair_key_aliases'), coords=input.coords)

@@ -1,42 +1,28 @@
 """Configuration and isolated adapters for the historical discovery workflows."""
 from pathlib import Path
-import json, os, re, subprocess
+import json, os, re, subprocess, sys
 
 STAGES = ['02.inter_sim.smk','03.ref_SDcor.smk','04.ref_SDcor_mer.smk','05.endprocess.smk',
           '06.sam_SD.smk','07.iter_END.smk','07_1.iter_END.middle.smk','07.iter_END.bottom.smk',
           '08.dup_END.smk','08_1.dup_END.middle.smk','08_1.dup_END.bottom.smk','09.STA.smk']
 
-def mask_inputs(c):
-    from status_tools import read_names
-    names={s.casefold(): key for s, key in c.get('shared_sample_keys', {}).items()}
-    names.update(read_names([p for p in c.get('cor_name_files', [])
-                             if not c.get('shared_preprocess_config') or Path(p).exists()]))
-    keys=set()
-    for sample in c['samples']:
-        k=names.get(sample.casefold())
-        if k:
-            keys.add(k.replace('#','_'))
-        elif re.fullmatch(r'(.+)_hap(\d+)',sample,re.I):
-            m=re.fullmatch(r'(.+)_hap(\d+)',sample,re.I); keys.add(m[1]+'_'+m[2])
-        else:
-            keys.update(p.stem for r in c['pair_roots'] for p in Path(r).glob(sample+'_*.tsv'))
-    keys={c.get('pair_key_aliases',{}).get(k,k) for k in keys}
-    if len(keys)!=len(c['samples']): raise ValueError('Cannot resolve all mask sample keys; supply cor_name_files')
-    root=Path(c['region_root'])/c.get('region_cohort',c['cohort'])/'results/samples'
-    return [str(root/k/name) for k in sorted(keys) for name in ['A.acrocentric_nodes.bed','B.chrY_pair_regions.bed','C.graph_anchor.bed']]
-
 def load_config(config, here):
     c = dict(config)
+    c.setdefault("tool_bin", str(Path(sys.executable).parent))
+    if c.get("shared_output_dir") and c.get("shared_preprocess_config"):
+        raise ValueError("Choose shared_output_dir or shared_preprocess_config")
+    shared = c.get("shared_output_dir") or c.get("shared_preprocess_config")
     for key in ('python', 'snakemake'):
         if key in c and '/' in c[key]:
             c[key] = str(Path(c[key]).expanduser().resolve())
     if 'discovery' in c:
         discovery = dict(c['discovery'])
+        discovery.setdefault('enabled', True)
         c['discovery'] = discovery
         for section, keys in (
-            ('config', ('candi_dir', 'data_dir', 'cen', 'acro', 'sample_list', 'vcf', 'gfa',
-                        'graph_anchor', 'satellite_bed', 'repeatmasker_dir', 'pan_sd_root', 'RM', 'TRF')),
-            ('similarity', ('script_dir', 'kmer_db_dir')),
+            ('config', ('candi_dir', 'data_dir', 'sample_list', 'vcf', 'gfa',
+                        'graph_anchor', 'pan_sd_root', 'RM', 'TRF')),
+            ('similarity', ('kmer_db_dir',)),
         ):
             if section in discovery:
                 values = dict(discovery[section])
@@ -52,27 +38,43 @@ def load_config(config, here):
     for key, value in c["parameters"].items():
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise ValueError("parameters." + key + " must be a positive integer")
-    if c.get("discovery", {}).get("enabled") and not c.get("shared_preprocess") and not c.get("shared_preprocess_config"):
+    if c.get("discovery", {}).get("enabled") and not c.get("shared_preprocess") and not shared:
         if not c.get("reference_lengths"):
             raise ValueError("Set reference_lengths to shared preprocess/01_preproc/reference.lengths.tsv")
         c["reference_lengths"] = str(Path(c["reference_lengths"]).expanduser().resolve())
-    if c.get("shared_preprocess_config"):
+    if shared:
         from shared_preprocessing import load_shared_spec
         if c.get("shared_preprocess") or c.get("shared_pairwise_config") or c.get("bubble_preprocess"):
             raise ValueError("Use shared_preprocess_config alone for automatic graph preprocessing")
-        configfile = Path(c["shared_preprocess_config"]).expanduser()
-        if not configfile.is_absolute():
-            configfile = Path(here) / configfile
-        workflow = Path(here).parents[1] / "graph_preparation/Snakefile"
-        plan, sources = load_shared_spec(configfile, workflow)
+        if c.get("shared_output_dir"):
+            root = Path(shared).expanduser().resolve()
+            spec = root / "preprocess/raw_config.json"
+            manifest = root / "graph_preprocess.json"
+            plan = json.loads(spec.read_text())
+            report = json.loads(manifest.read_text())
+            if Path(plan["output_dir"]).resolve() != root or report["raw_inputs"] != plan["raw_inputs"]:
+                raise ValueError("Shared metadata does not match the original preprocessing directory")
+            c["shared_output_dir"] = str(root)
+            sources = [str(spec), str(manifest), report["pairwise_complete"]]
+        else:
+            configfile = (here / Path(shared).expanduser()).resolve()
+            workflow = here.parent.parent / "graph_preparation/Snakefile"
+            plan, sources = load_shared_spec(configfile, workflow)
+            c["shared_preprocess_config"] = str(configfile)
+            c["shared_workflow"] = str(workflow)
+        raw = plan["raw_inputs"]
+        c.setdefault("samples", [r["sample"] for r in plan["samples"]])
+        refs = [r for r in plan["samples"] if r["role"] == "reference"]
+        c.setdefault("reference_samples", [r["sample"] for r in refs])
+        c.setdefault("native_reference_key", refs[0]["w_name"])
+        if raw.get("assembly_fasta_dir"):
+            c.setdefault("fasta_dir", raw["assembly_fasta_dir"])
         if set(c.get("samples", [])) != {s["sample"] for s in plan["samples"]}:
             raise ValueError("SD samples must match the shared preprocessing sample table")
         if set(c.get("reference_samples", [])) != {s["sample"] for s in plan["samples"] if s["role"] == "reference"}:
             raise ValueError("SD reference_samples must match the shared preprocessing reference")
-        c["shared_preprocess_config"] = str(configfile.resolve())
         c["shared_plan"] = plan
         c["shared_dependencies"] = sources
-        c["shared_workflow"] = str(workflow)
         pre = Path(plan["output_dir"]) / "preprocess/01_preproc"
         c["reference_lengths"] = str(pre / "reference.lengths.tsv")
         c["pair_roots"] = [str(Path(plan["output_dir"]) / "pairwise/region_pairs_by_sample")]
@@ -80,13 +82,36 @@ def load_config(config, here):
         c["shared_sample_keys"] = {s["sample"]: s["w_name"] for s in plan["samples"]}
         if c.get("discovery", {}).get("enabled"):
             legacy = c["discovery"]["config"]
+            out = Path(c["outdir"]).expanduser().resolve()
+            c.setdefault("run", str(out / "discovery"))
+            legacy.setdefault("name", plan["dataset"])
+            legacy.setdefault("candi_dir", str(out / "sd_work"))
+            legacy.setdefault("graph_anchor", str(Path(legacy["candi_dir"]) / "graph_anchor"))
+            if "data_dir" not in legacy:
+                legacy["data_dir"] = str(out / "data")
+                c["link_assemblies"] = True
+            legacy.setdefault("gfa", raw.get("graph_gfab") or raw["graph_gfa"])
+            c["compressed_annotations"] = {}
+            for key, source in (("RM", "reference_repeatmasker"), ("TRF", "reference_trf")):
+                if raw.get(source):
+                    legacy.setdefault(key, raw[source])
+                if not legacy.get(key):
+                    raise ValueError(f"Set inputs.{source} upstream or discovery.config.{key}")
+                if legacy[key].endswith(".gz"):
+                    c["compressed_annotations"][key] = legacy[key]
+                    legacy[key] = str(out / "annotations" / (key + ".bed"))
+            sources.extend(c["compressed_annotations"].values())
             legacy["chromosomes"] = [v["chrom"] for v in plan["chromosomes"]]
-            legacy["sample_list"] = str(Path(c["outdir"]).resolve() / "shared.samples.tsv")
+            legacy["sample_list"] = str(out / "shared.samples.tsv")
             legacy["vcf"] = str(pre / "vcf/input.vcf.gz")
-    required=['outdir','cohort','run','fasta_dir','samples','pair_roots','region_root','reference_samples','tool_bin']
+    # An explicit null disables the inherited reference BED.
+    c.setdefault("mask", c.get("shared_plan", {}).get("raw_inputs", {}).get("mask"))
+    if c["mask"]:
+        c["mask"] = str(Path(c["mask"]).expanduser().resolve())
+    required=['outdir','run','fasta_dir','samples','pair_roots','reference_samples','tool_bin']
     absent=[k for k in required if k not in c]
     if absent: raise ValueError('Supply --configfile; missing '+', '.join(absent))
-    for k in ['outdir','run','fasta_dir','region_root','tool_bin']:
+    for k in ['outdir','run','fasta_dir','tool_bin']:
         c[k]=str(Path(c[k]).expanduser().resolve())
     for k in ['pair_roots','cor_name_files']:
         c[k]=[str(Path(p).expanduser().resolve()) for p in c.get(k,[])]
@@ -97,7 +122,7 @@ def load_config(config, here):
     if not c['reference_samples'] or not set(c['reference_samples'])<=set(samples): raise ValueError('Explicit reference_samples must occur in samples')
     if c.get("shared_preprocess") and c.get("shared_pairwise_config"):
         raise ValueError("Use shared_preprocess or shared_pairwise_config, not both")
-    if c.get("shared_preprocess_config"):
+    if shared:
         pass  # Paths come from the shared YAML, including on a fresh run.
     elif c.get("shared_preprocess"):
         c["pair_roots"] = [str(Path(c["outdir"]) / "shared_preprocess/pairwise/region_pairs_by_sample")]
@@ -110,6 +135,7 @@ def load_config(config, here):
         raise ValueError("Missing pair_roots directory")
     out=Path(c['outdir']); run=Path(c['run'])
     if c.get('discovery', {}).get('enabled'):
+        c["discovery"]["config"]["mask"] = str(out / "inputs/reference.mask.bed")
         if run != out / 'discovery':
             raise ValueError('New discovery must write run=<outdir>/discovery')
     elif out == run or out in run.parents:
@@ -117,37 +143,39 @@ def load_config(config, here):
     return c
 
 def effective_refine(c, here):
+    dataset = c.get('shared_plan', {}).get('dataset', 'SD')
     return dict(outdir=c['outdir']+'/refine',classifier_dir=str(here/'workflow/scripts'),
-                tool_bin=c['tool_bin'],cohorts=[c['cohort']],samples=c['samples'],
+                tool_bin=c['tool_bin'],cohorts=[dataset],samples=c['samples'],
                 statuses=['FAIL','MERGED','DUP'],projection_threshold=.75,sd_coverage_threshold=.75,
                 identity_min=.9,align_len_min=1000,matchindel_min=.5,satellite_max=.7,nonrepeat_min_bp=500,
                 flank_bp=2000,batch_target_bp=500000,
                 near=dict(A_sim=None,B_sim=None,quelenratio=None,reflenratio=None,identity=.005,align_len=100,matchindel=.01,satellite_fraction=.02,nonrepeat_bp=100),
-                datasets={c['cohort']:dict(run=c['run'],matrix=c['outdir']+'/pairwise',fasta_dir=c['fasta_dir'])})
+                datasets={dataset:dict(run=c['run'],matrix=c['outdir']+'/pairwise',fasta_dir=c['fasta_dir'])})
 
 def similarity_config(c, here):
     discovery = c['discovery']
     legacy = discovery['config']
     settings = discovery['similarity']
-    script_dir = settings.get('script_dir')
-    if not script_dir:
-        raise ValueError('Set discovery.similarity.script_dir to the complex_decom code root')
     db_dir = settings.get('kmer_db_dir')
+    shared_db = c.get("shared_plan", {}).get("raw_inputs", {}).get("sd_kmer_db")
+    if not db_dir and shared_db:
+        if Path(shared_db).name != "inter_seg_kmer.pkl":
+            raise ValueError("inputs.sd_kmer_db must point to inter_seg_kmer.pkl")
+        db_dir = Path(shared_db).parent
     if not db_dir:
-        if c['cohort'] not in ('HPRC', 'HPRC2'):
+        if not c.get('shared_plan', {}).get('dataset', '').startswith('HPRC'):
             raise ValueError('Set discovery.similarity.kmer_db_dir for a non-HPRC2 cohort')
         db_dir = here / 'resources/kmer/HPRC2'
     return dict(
         base_dir=str(Path(legacy['candi_dir']).resolve()) + '/',
         data_dir=str(Path(legacy['data_dir']).resolve()) + '/',
-        script_dir=str(Path(script_dir).resolve()),
         sam_lis=str(Path(legacy['sample_list']).resolve()),
         kmer_db_dir=str(Path(db_dir).resolve()),
         vcf=str(Path(legacy['vcf']).resolve()),
         gfa=str(Path(legacy['gfa']).resolve()),
         gfabase=settings.get('gfabase', 'gfabase'),
         chromosomes=list((c.get("shared_preprocess") or c.get("bubble_preprocess", {})).get("chromosomes", legacy.get("chromosomes", []))),
-        reg=legacy['reg'], cen=legacy['cen'], acro=legacy['acro'], name=legacy['name'],
+        mask=legacy['mask'], name=legacy['name'],
     )
 
 
@@ -180,11 +208,11 @@ def discover(c, here, cores, logfile):
     d=c['discovery']; legacy=dict(d['config'])
     if legacy.get('pan_sd_root','bundled')=='bundled':
         legacy['pan_sd_root']=str(here/'workflow/Pan_SD')
-    required=['candi_dir','data_dir','reg','cen','acro','name','sample_list','vcf','gfa','graph_anchor','satellite_bed','repeatmasker_dir','pan_sd_root']
+    required=['candi_dir','data_dir','mask','name','sample_list','vcf','gfa','graph_anchor','pan_sd_root']
     missing=[k for k in required if k not in legacy]
     if missing: raise ValueError('Missing discovery.config: '+', '.join(missing))
     # Historical stages change cwd and use concatenated directory strings.
-    for k in ['candi_dir','data_dir','pan_sd_root','graph_anchor','repeatmasker_dir']:
+    for k in ['candi_dir','data_dir','pan_sd_root','graph_anchor']:
         legacy[k]=str(Path(legacy[k]).resolve()).rstrip('/')+'/'
     if Path(legacy['data_dir'],'FA').resolve()!=Path(c['fasta_dir']).resolve():
         raise ValueError('discovery data_dir/FA must equal fasta_dir')

@@ -13,7 +13,6 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("source", "anchors", "output"):
         p.add_argument("--" + name, type=Path, required=True)
-    p.add_argument("--cohort", required=True)
     p.add_argument("--chrom", required=True)
     p.add_argument("--reference-mask", type=Path, required=True)
     a = p.parse_args()
@@ -21,7 +20,7 @@ def main():
     out = a.output
     (out / "records").mkdir(parents=True, exist_ok=True)
     with (out / "other.tsv").open("w") as ot, (out / "ins.tsv").open("w") as it:
-        other = csv.DictWriter(ot, fieldnames=OTHER_FIELDS, delimiter="\t", extrasaction="ignore")
+        other = csv.DictWriter(ot, fieldnames=OTHER_FIELDS + ("trf_score",), delimiter="\t", extrasaction="ignore")
         ins = csv.DictWriter(it, fieldnames=INS_FIELDS, delimiter="\t")
         other.writeheader()
         ins.writeheader()
@@ -33,11 +32,12 @@ def main():
                 columns = reader.fieldnames or []
                 if columns in ([], [""]):
                     continue
-                zero_based = all(str(i) in columns for i in range(13)) and "13" not in columns
+                zero_based = all(str(i) in columns for i in range(13))
                 required = OTHER_FIELDS
                 if not zero_based and not all(key in columns for key in required):
                     raise ValueError(f"Unexpected candidate columns in {shard}: {columns}")
                 for row in reader:
+                    score = row.get("13" if zero_based else "14") or "."
                     if zero_based:
                         row = {key: row[str(int(key) - 1)] for key in required}
                     number += 1
@@ -47,7 +47,7 @@ def main():
                     position = int(float(row["2"]))
                     if row["3"] != "INS":
                         if not mask.overlaps(chrom, position, int(float(row["3"]))):
-                            other.writerow(row)
+                            other.writerow(dict(row, trf_score=score))
                         continue
                     if mask.contains_point(chrom, position):
                         continue
@@ -56,10 +56,10 @@ def main():
                     bed = a.anchors / f"{sample}_{region}.bed"
                     if not bed.is_file():
                         raise FileNotFoundError(bed)
-                    record = dict(record_id=f"{a.cohort}:{a.chrom}:{number}", sample=sample,
+                    record = dict(record_id=f"{a.chrom}:{number}", sample=sample,
                                   bed=str(bed.resolve()), motif=row["5"],
                                   nodes=",".join(sorted(set(row["13"].split(",")) | {row["12"]})),
-                                  ins_id=f"INS::{a.cohort}::{chrom}::{position}", ref_chrom=chrom,
+                                  ins_id=f"INS::{chrom}::{position}", ref_chrom=chrom,
                                   ref_position=position)
                     ins.writerow(record)
                     samples.setdefault(sample, []).append(record)

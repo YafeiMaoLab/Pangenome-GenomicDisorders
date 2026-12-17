@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 
+PAR, MEM, MODEL = config["parallel"], config["memory"], config["model"]
 ROOT = Path(config["pipeline_source"])
 L = config["native_ref"]
 OUT = L["output"]
@@ -19,11 +20,15 @@ rule ref_native:
         graph=L.get("shared_index") or OUT + "/index",
         seeds=lambda w: L["seeds"].format(chrom=w.chrom),
         locate=str(ROOT / "legacy/graph_VNTRend_onlypkl.py"),
-        counter=str(ROOT / "legacy/ref_extend.py")
+        counter=str(ROOT / "legacy/ref_extend.py"),
+        locator=str(ROOT / "anchor_union_region.py"), motif_counter=str(ROOT / "legacy/vntr_fun.py")
     output: calls=directory(OUT + "/calls/{chrom}"), done=touch(OUT + "/.complete/ref.{chrom}.ok")
-    threads: 20
+    threads: PAR["ref_threads"]
+    resources: tr_chrom=1, mem_mb=MEM["chrom_mb"]
+    params: model=MODEL
     shell:
         """
+        export PANVNTR_MOTIF={params.model:q}
         graph=$(realpath {input.graph:q})
         mkdir -p {output.calls:q}
         cp {input.seeds:q} {output.calls:q}/can.VNTR.pos
@@ -45,25 +50,29 @@ rule candidates_native:
         anchors=config["pairwise"]["anchors"],
         script=str(ROOT / "legacy/graph_VNTR_other.py"),
         export=str(ROOT / "export_native_candidates.py")
-    output: candidates=directory(OUT + "/candidates/{chrom}"), done=touch(OUT + "/.complete/candidates.{chrom}.ok")
+    output:
+        candidates=directory(OUT + "/candidates/{chrom}"),
+        scan=directory(OUT + "/candidate_scan/{chrom}"),
+        done=touch(OUT + "/.complete/candidates.{chrom}.ok")
     log: OUT + "/logs/candidates.{chrom}.log"
     params:
-        scan=lambda w: OUT + "/candidate_scan/" + w.chrom,
-        cohort=config["candidates"]["cohort"],
+        model=MODEL,
         fasta_chrom=lambda w: L.get("reference_contigs", {}).get(w.chrom, w.chrom)
-    threads: 8
+    threads: PAR["candidate_threads"]
+    resources: tr_chrom=1, mem_mb=MEM["chrom_mb"]
     shell:
         """
+        export PANVNTR_MOTIF={params.model:q}
         graph=$(realpath {input.graph:q})
         fasta=$(realpath {input.fasta:q})
         mask=$(realpath {input.mask:q})
-        mkdir -p {output.candidates:q} {params.scan:q} "$(dirname {log:q})"
+        mkdir -p {output.candidates:q} {output.scan:q} "$(dirname {log:q})"
         exec > {log:q} 2>&1
         set -x
         (
-            cd {params.scan:q}
+            cd {output.scan:q}
             awk 'BEGIN{{OFS="\t"}} FILENAME==ARGV[1] {{if ($1=="{wildcards.chrom}") {{s[++n]=$2; e[n]=$3}}; next}} {{for(i=1;i<=n;i++) if ($2-1<e[i] && $3>s[i]) {{print $4; break}}}}' "$mask" "$graph/spli_reg/{wildcards.chrom}.posCHM.txt" > sat.reg
             OPENBLAS_NUM_THREADS=1 {PYTHON:q} {input.script:q} --script {LEGACY:q} --w "$graph/" --r "$fasta" --CHR {wildcards.chrom:q} --CHRp {params.fasta_chrom:q} --p {threads}
         )
-        {PYTHON:q} {input.export:q} --source {params.scan:q} --anchors {input.anchors:q} --output {output.candidates:q} --cohort {params.cohort:q} --chrom {wildcards.chrom:q} --reference-mask {input.mask:q}
+        {PYTHON:q} {input.export:q} --source {output.scan:q} --anchors {input.anchors:q} --output {output.candidates:q} --chrom {wildcards.chrom:q} --reference-mask {input.mask:q}
         """

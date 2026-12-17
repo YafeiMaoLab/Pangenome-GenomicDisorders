@@ -6,7 +6,7 @@ SD_WINDOW_CONFIG = C["parameters"]
 SD_WINDOW_CHROMS = list((C.get("shared_preprocess") or C.get("bubble_preprocess") or
                         DISCOVERY["config"])["chromosomes"])
 SD_WINDOW_PRE = Path(DISCOVERY["config"]["candi_dir"]) / "01_preproc"
-SD_WINDOW_LENGTHS = (str(SHARED_PRE / "reference.lengths.tsv") if (C.get("shared_preprocess") or C.get("shared_preprocess_config"))
+SD_WINDOW_LENGTHS = (str(SHARED_PRE / "reference.lengths.tsv") if (C.get("shared_preprocess") or C.get("shared_preprocess_config") or C.get("shared_output_dir"))
                      else C["reference_lengths"])
 if SD_WINDOW_PRE.resolve() == Path(SD_WINDOW_LENGTHS).resolve().parent:
     raise ValueError("SD candi_dir must be a separate writable directory, not the shared preprocessing root")
@@ -19,7 +19,7 @@ BUBBLE_FILES = list(dict.fromkeys(BUBBLE_FILES + [SD_WINDOW_READY]))
 rule sd_reference_windows:
     input:
         lengths=SD_WINDOW_LENGTHS,
-        ready=[SHARED_READY] if (C.get("shared_preprocess") or C.get("shared_preprocess_config")) else [],
+        ready=[SHARED_READY] if (C.get("shared_preprocess") or C.get("shared_preprocess_config") or C.get("shared_output_dir")) else [],
         code=str(HERE / "workflow/scripts/generate_windows.py"),
         split_code=str(HERE / "workflow/scripts/bubble_preprocess.py")
     output:

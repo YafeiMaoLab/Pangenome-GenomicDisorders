@@ -20,8 +20,15 @@ with a.new.open() as h:
     assert info.get('converged_CN')==float(cn)
     if info.get('retained_from')=='previous_valid_called':assert r==old[uid]
     else:assert all(float(z.get('best_candidate_CN',0))==0 for z in info['limit_phases'])
-  elif r['status']=='iteration_limit_50':
-   assert cn=='.' and uid in limits and limits[uid]['hit_limit'] and limits[uid].get('invalidates_CN') is True;assert all(z['rounds']==50 for z in limits[uid]['limit_phases'])
+  elif r['status']=='confirmed_absent':
+   assert float(cn)==float(r['forward_CN'])==float(r['reverse_CN'])==0
+   assert r['sample_contig'] and 0<=int(r['window_start'])<int(r['window_end'])
+   assert not r['legacy_called_start'] and not r['legacy_called_end']
+   assert not limits.get(uid,{}).get('invalidates_CN')
+  elif r['status'].startswith('iteration_limit_'):
+   limit = limits[uid]['limit']
+   assert r['status'] == f'iteration_limit_{limit}'
+   assert cn=='.' and uid in limits and limits[uid]['hit_limit'] and limits[uid].get('invalidates_CN') is True;assert all(z['rounds']==limit for z in limits[uid]['limit_phases'])
   else:assert cn=='.'
   if uid in old:
    previous=old[uid]

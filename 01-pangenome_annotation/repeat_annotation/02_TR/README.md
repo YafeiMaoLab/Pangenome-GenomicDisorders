@@ -1,104 +1,124 @@
-# Annotation of Tandem Repeats
+# Tandem repeat annotation with internal anchors
 
-Starting from existing graph preprocessing outputs, this workflow locates and counts reference TR loci, identifies INS/Other candidates, recounts and filters calls across samples, and generates three copy-number (CN) matrices. `Snakefile` is the workflow entry point. `rules/` contains native scanning and candidate-processing rules. `scripts/` contains their scripts and shared modules; `scripts/legacy/` provides the original counting implementation, and `scripts/anchor_union_v3/` provides recounting batches and validation. Dependencies are listed in `environment.yaml`.
+This workflow uses [graph preparation](../../graph_preparation/README.md) outputs to identify tandem repeats (TRs) and estimate copy number (CN) across haplotypes.
 
-Inputs include the shared preprocessing directory, per-sample pairwise tables from the same graph, a sample panel, reference TRF annotations, reference FASTA and optional masks, an optional sample-mask JSON, chromosomes, a cohort label, and an output directory. The panel columns are `sample`, `genome`, `haplotype`, `role`, `fasta`, `mask`, and `legacy_sample`. Assemblies require FAI indexes and must retain the original coordinates used by the graph. Reference TRF annotations use a headered table with BED coordinates; restrict them to the target intervals before a regional test.
+## 1. Installation
 
-The small example configuration is `config/TR_exam.yaml`, corresponding to the prepared chr7/chr10 example in `test` with 20 nonreference haplotypes. The configuration description refers to absolute data paths on Nimbus. The example generates a sample panel from shared preprocessing and reads the reference TRF annotations supplied with the preprocessing example at `00_Pan-Preprocessing/examples/data/annotations/CHM13.trf.ALL.bed.gz`. Run:
+Use the `kkaab/com_decom` image, as in [graph preparation](../../graph_preparation/README.md#environment).
 
 ```bash
-cd /home/jmhan/project/APG/github/test
-/home/jmhan/miniconda3/envs/com_decom/bin/snakemake \
-  -s ../06_Pan-VNTR/pipeline_v2/Snakefile \
-  --configfile ../06_Pan-VNTR/pipeline_v2/config/TR_exam.yaml --cores 40 --rerun-incomplete
+docker pull kkaab/com_decom:latest
+docker run --rm -it \
+  -v /path/to/Pangenome-GenomicDisorders:/work \
+  -v /path/to/data:/data \
+  -w /work/01_pangenome_annotation/repeat_annotation/02_TR \
+  kkaab/com_decom:latest bash
+
+# Inside the container:
+source /opt/conda/etc/profile.d/conda.sh
+conda activate com_decom
 ```
 
-Add `-n` to preview the DAG. Sample recounting batches are expanded after candidate generation completes. The three matrices, filtering records, and logs are written to `results/03_TR`, with intermediate files under `work/`. CHM13 projection backfilling for the TR_v3 release remains a separate step.
+Use container paths in the configuration. Alternatively, use Singularity with the same repository and data mounts.
 
-## Configuration fields
+## 2. Configuration and run
 
-Copy `config/TR_exam.yaml` to your run directory and replace the following paths. Absolute input paths are recommended.
+Edit [tr.config.yaml](tr.config.yaml) to set the completed preprocessing directory and output directory. Replace the paths below and retain the `tr_parameters` section from the configuration file:
 
-| Field | Description |
-|---|---|
-| `shared` | Shared preprocessing root. The workflow reads `preprocess/01_preproc/{seg_db,cor_name.bed,Wpath,spli_reg,conti_path}` and `graph_anchor/<chr>/`. |
-| `pairwise` | Directional pairwise tables from the same preprocessing run and samples, with one `<sample>.tsv` per sample. Filenames use graph aliases. |
-| `panel` | Optional headered sample TSV containing exactly one `role=reference` row. If omitted, the `build_input_panel` rule generates it. |
-| `assembly_fasta_dir` | Required when generating the panel automatically. FASTAs are named `<assembly>.fa`, using the first column of `cor_name.bed`, and require FAI indexes. |
-| `reference_trf` | Reference TRF table, plain text or `.gz`, with at least `#chr,start,end,CopyNumber,Motif`. Start/end use BED coordinates. |
-| `reference_fasta` | Reference FASTA with an adjacent `.fai` index. |
-| `reference_mask` | Optional reference-mask BED. Omit or set to `null` to generate an empty BED and disable reference masking. |
-| `sample_masks` | Optional JSON structured as `{cohort: {sample_alias: [acro_BED, satellite_BED]}}`. Relative paths are resolved against the JSON directory. Omit or set to `null` to generate empty masks and disable sample-specific acrocentric and satellite masking. A supplied `reference_mask` still applies. |
-| `chromosomes` | Chromosomes for this run, e.g. `[chr7, chr10]`. |
-| `output` | Output directory for matrices and logs. |
-| `cohort` | Cohort name; must match the top-level key in the mask JSON. |
-| `batch_size` | Number of samples per recounting task; batches can run concurrently. |
+```yaml
+shared_output_dir: /path/to/graph_preparation_output
+output_dir: results/03_TR
+```
 
-In the panel, `sample` is the graph alias, `genome` is the genome name in the graph, `haplotype` is the graph haplotype identifier, and `role` is `reference` or `sample`. `fasta` and `mask` specify the assembly FASTA and sample-mask BED. `legacy_sample` provides filename compatibility with the original counter. Run using the Snakemake command above; add `-n` to preview, or reuse the same configuration with `--rerun-incomplete` to resume after interruption.
+The workflow reads assembly FASTAs, reference TRF annotations and the optional reference mask from the [preprocessing inputs](../../graph_preparation/config.example.yaml) recorded in `graph_preprocess.json`. It derives the chromosomes, reference FASTA, sample panel and pairwise tables from the same run. Keep the original indexed FASTAs and TRF file accessible at their recorded paths.
 
-## Outputs and completed example
+Run the workflow from this directory with the environment active:
 
-The completed small-example outputs are under `/home/jmhan/project/APG/github/test/results/03_TR`. Paths below are relative to the configured `output`.
+```bash
+snakemake -s Snakefile --configfile tr.config.yaml --cores 40 --rerun-incomplete
+```
+
+## 3. Parameters
+
+Edit `tr_parameters` in [tr.config.yaml](tr.config.yaml). Parameter names below are relative to this section; omitted settings use the listed defaults.
+
+### 3.1. TR identification and CN counting
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `motif.min_motif_bp` | `2` | Minimum motif length in bp. |
+| `motif.max_tr_bp` | `10000` | Candidate TR length must be below this limit; CN search windows may reach this limit, in bp. |
+| `motif.max_edit_ratio` | `0.2` | Maximum normalized edit distance for motif matching during CN counting. |
+| `motif.gap_tolerance` | `0.3` | Gap tolerance when merging repeat runs. |
+| `trf` | See YAML | TRF scanning settings for candidate discovery and INS localization. |
+
+
+### 3.2. Overlap and deduplication
+
+Overlapping TR candidates can arise from TR loci with low motif-match proportions, discovery in different haplotypes, or differences in graph-based localization.
+
+`overlap.min_fraction` (default `0.5`) defines overlap as intersection length / shorter interval length >50%.
+
+Overlaps in any sample are recorded in `overlap_flag` and `overlap_group`. Deduplicate overlapping candidates when their CN profiles preserve sample ordering: higher CN in one profile must not become lower CN in the other. Exact values and ratios may differ; ties are allowed. Ignore missing calls. Both constant profiles are comparable, but a constant profile is not merged with a varying one. Include CN=1, and require the overlap threshold in every sample where both CNs are positive. Retain the candidate with the greater median matched length.
+
+### 3.3. Parallelism and memory
+
+`parallel` controls concurrent jobs, worker counts and batch size. `memory` sets Snakemake memory reservations in MB. Adjust these settings in [tr.config.yaml](tr.config.yaml); total CPU use is limited by `--cores`.
+
+## 4. Outputs
+
+Results are in `<output_dir>/final_results/`. See [example outputs](examples/output/), including the full CN matrix and one sample BED (`HG00097_hap1`). 
 
 | File | Contents |
-|---|---|
-| `REF.CN.tsv.gz` | CN matrix for reference TR seeds across samples; 1,149 rows in the small example. |
-| `Other.CN.tsv.gz` | Matrix for Other candidates with reference positions; 34 example rows. |
-| `INS.CN.tsv.gz` | Matrix grouped by insertion candidates; 39 example rows. |
-| `{REF,Other,INS}.removed.tsv` | Overlap deduplication records: coordinate frame `frame`, removed locus `removed_TR`, retained locus `kept_TR`, and overlap length `overlap_bp`. |
-| `work/{REF,Other,INS}/samples.tsv` | Per-sample index for each matrix class. `sample` is the alias, `calls` points to sample results, and `mask` and `graph` point to the sample-mask and graph-coverage BEDs. |
-| `work/recount/logs/batches/` | INS and Other recounting batch logs. |
+| --- | --- |
+| `all_TR.CN.tsv.gz` | One row per retained TR, with reference placement and CN for each haplotype. |
+| `sample_annotations/<sample>.bed` | Matched TR intervals with CN ≥ 2, including a separate reference BED. |
 
-Inspect the completed outputs:
+### TR IDs and reference status
 
-```bash
-cd /home/jmhan/project/APG/github/test/results/03_TR
-zcat REF.CN.tsv.gz | head -n 3
-zcat Other.CN.tsv.gz | head -n 3
-zcat INS.CN.tsv.gz | head -n 3
-head -n 3 work/Other/HG00097_1.tsv
+Use `TR_id` to join the matrix and sample BEDs. IDs use `TR000001`, `TR000002`, etc., in matrix row order.
+
+| Reference CN | `TR_type` |
+| --- | --- |
+| ≥2 | `REF` |
+| <2 or `.` (missing) | `NONREF` |
+
+### CN matrix
+
+`all_TR.CN.tsv.gz` has a header, one row per TR and one CN column per haplotype, including the reference.
+
+```text
+TR_id  TR_type  ref_region  motif  representative_region  ref_mapping  projected_bp  anchor_distance  <haplotype columns...>  overlap_flag  overlap_group
 ```
 
-## CN matrix columns
-
 | Column | Meaning |
-|---|---|
-| `TR_id` | Locus identifier joining the matrix to per-sample tables. REF IDs retain the original calling format. |
-| `TR_type` | `REF`, `Other`, or `INS`. |
-| `ref_chrom` | Reference chromosome or chromosome associated with an insertion. |
-| `ref_start`, `ref_end` | Reference interval for REF/Other, using 0-based, half-open coordinates. Usually `.` for INS. Other retains the catalogue interval. |
-| `INS_ids` | Original insertion IDs assigned to this INS locus. |
-| `motif` | Representative repeat-unit sequence. |
-| `motif_source_samples` | Samples contributing the motif; `.` when the source is not populated. |
-| `anchor_source_sample` | Sample providing the localization anchors or source interval. |
-| `source_start`, `source_end` | Representative interval on the source sample assembly, using 0-based, half-open coordinates. For INS, this interval can be compared with the per-sample table. |
-| `CHM13_0` and subsequent sample columns | CN for each haplotype. `.` indicates no reportable value due to missing data, exceeded limits, masking, or insufficient graph coverage. `0` is a retained zero-copy call. |
+| --- | --- |
+| `TR_id` | Unified ID, e.g. `TR000001`; shared by the BED and anchor tables. |
+| `TR_type` | `REF` when reference CN ≥ 2; otherwise `NONREF`, including missing reference CN. |
+| `ref_region` | Reference interval(s), `chrom:start-end`, separated by `;`; `.` if unavailable. |
+| `motif` | Repeat unit. |
+| `representative_region` | Representative sample's matched interval: `sample\|contig:start-end`. |
+| `ref_mapping` | `MATCH`: reference recount; `FULL` / `PARTIAL`: graph projection; `NEAREST`: nearest-anchor estimate; `UNMAPPED`: unavailable. |
+| `projected_bp` | Sample bases covered by graph projection. |
+| `anchor_distance` | Signed distance to the nearest shared node; negative for left, positive for right. |
+| Haplotype columns | CN; `0` means no valid motif match after a completed search, `.` means unresolved. |
+| `overlap_flag` | `flag;n/N`, e.g. `1;1/21`. `n` counts samples with a qualifying overlap; `N` includes the full panel and reference. Each sample counts once. |
+| `overlap_group` | Unified group of overlapping TR IDs, e.g. `OG000001`; `.` if none. |
 
-Overlap filtering is applied separately to REF, Other, and INS. Catalogue loci can remain in the matrix even when all CN values are `.`. To count loci supported by samples, check whether at least one sample column has a positive CN.
+Retain a TR only if at least one sample, including the reference, has CN ≥ 2. Reference placement may be projected or estimated and does not determine CN. Unified IDs follow matrix row order and may change between runs.
 
-## Per-sample results
+### BED columns
 
-| Class | Normalized result path | Example |
-|---|---|---|
-| REF | `work/imported_ref/<sample>.tsv` | `work/imported_ref/HG00097_1.tsv` |
-| Other | `work/Other/<sample>.tsv` | `work/Other/HG00097_1.tsv` |
-| INS | `work/INS/<sample>.tsv` | `work/INS/HG00097_1.tsv` |
+Sample BEDs have 9 tab-separated columns, no header, and 0-based, half-open coordinates:
 
-Normalized tables are used to assemble the matrices; sample names appear in filenames. Original recounting results are under `work/recount/{INS,Other}/<cohort>/<chr>/<sample>.tsv`, e.g. `work/recount/INS/HPRC2/chr7/HG00097_1.tsv`. Separate CHM13 counts for Other are under `work/candidates/Other/<chr>/reference.tsv`.
+```text
+contig  start  end  motif  length_bp  CN  TR_type  overlap_group  TR_id
+```
 
-| Normalized column | Meaning |
-|---|---|
-| `TR_id` | Locus identifier. |
-| `status` | CN call status. Common values include `called`, `confirmed_absent`, and `iteration_window_exceeds_10kb`. |
-| `CN` | Sample copy number or missing value `.`. |
-| `contig` | Contig in the sample assembly. |
-| `match_start`, `match_end` | Matched interval, using 0-based, half-open coordinates. Interpret together with `status` to identify valid TR calls. |
-| `window_start`, `window_end` | Sample window used for localization and counting, represented in BED coordinates in the normalized table. `.` when unknown. |
+The first three columns give the sample interval. `TR_id` links to the matrix. File names use preprocessing names, e.g. `HG00097_hap1.bed` for matrix column `HG00097_1`.
 
-Original recounting tables additionally record `unified_motif` (unified motif), `anchor_budget_bp` (localization search budget), `left_node/right_node` (graph anchors), `legacy_called_start/end` (1-based, closed intervals from the original counter), and `forward_CN/reverse_CN` (candidate counts in the two orientations). INS may also record `raw_CN` and `matched_source_TR_nodes`; Other records matched motifs in `called_motifs`.
+### Overlap groups
 
-To run without sample-mask JSON, omit `sample_masks` or set it to `null`. The workflow generates internal compatibility files at `output/work/unmasked_samples.json` and `unmasked_samples.bed`; no user-supplied files are needed. If an existing `panel` is supplied, matrix assembly still uses the BED files in its `mask` column.
+Link TR IDs when their same-contig intervals overlap above `overlap.min_fraction` in any sample BED. Combine links across samples, including transitive links: A–B and B–C give one group. A TR has at most one group ID. BED and anchor rows show it only where that sample has a qualifying overlap.
 
-`reference_mask` can also be omitted or set to `null`; the workflow generates `output/work/unmasked_reference.bed`. When both mask fields are `null`, these two masking steps are skipped while other filters remain unchanged.
-
-Shared preprocessing uses `inputs.mask`. TR-specific `reference_mask` and `sample_masks` are independent filtering inputs and do not inherit that field automatically.
+Overlap may reflect complex/mixed motifs, redundant candidates from different source haplotypes, or different graph anchors and counting intervals. It does not by itself establish a mapping error. Labels do not remove records or change CN.

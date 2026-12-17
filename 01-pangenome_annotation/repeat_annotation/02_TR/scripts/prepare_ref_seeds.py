@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from ins_region_masks import Regions
+from legacy.tr_motif import keep_tr
 
 
 def main():
@@ -14,7 +15,6 @@ def main():
     p.add_argument("--mask", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--chromosomes", nargs="+", required=True)
-    p.add_argument("--seed-cn-above", type=float, required=True)
     a = p.parse_args()
     mask = Regions(a.mask)
     a.output.mkdir(parents=True, exist_ok=True)
@@ -32,10 +32,10 @@ def main():
             lo, hi = int(row["start"]), int(row["end"])
             cn = float(row["CopyNumber"])
             motif = row["Motif"]
-            if len(motif) <= 1 or cn <= 1 or mask.overlaps(chrom, lo, hi):
+            if not keep_tr(motif, hi - lo) or mask.overlaps(chrom, lo, hi):
                 continue
-            print(name, lo, hi, ".", ".", cn, sep="\t", file=annotation)
-            if cn > a.seed_cn_above and hi - lo <= 10000:
+            if cn > 1:
+                print(name, lo, hi, ".", ".", cn, sep="\t", file=annotation)
                 print(name, lo + 1, hi, cn, motif, sep="\t", file=seed[chrom])
 
 

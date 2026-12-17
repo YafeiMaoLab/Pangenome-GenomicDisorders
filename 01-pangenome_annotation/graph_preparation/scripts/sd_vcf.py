@@ -34,11 +34,11 @@ def write_vcf(source, chromosome, names_path, geno, reg, coordinates, header, th
                 for index, sample in enumerate(fields[9:], 9):
                     haps = sorted(aliases.get(sample, ()))
                     if haps == ["0"]:
-                        columns.append((index, 1))
+                        columns.append((index, 1, (0,)))
                         labels.append(sample)
-                    elif haps == ["1", "2"]:
-                        columns.append((index, 2))
-                        labels.extend([sample + "_1", sample + "_2"])
+                    elif haps and set(haps) <= {"1", "2"}:
+                        columns.append((index, 2, tuple(int(hap) - 1 for hap in haps)))
+                        labels.extend(f"{sample}_{hap}" for hap in haps)
                     else:
                         raise ValueError(f"Cannot resolve VCF sample {sample} using {names_path}")
                 header_line = "\t".join(fields[:9] + labels) + "\n"
@@ -85,7 +85,7 @@ def convert_batch(lines, columns):
         formats = fields[8].split(":")
         gt_index = formats.index("GT") if "GT" in formats else None
         alleles = []
-        for index, ploidy in columns:
+        for index, ploidy, selected in columns:
             values = fields[index].split(":")
             gt = values[gt_index] if gt_index is not None and gt_index < len(values) else "."
             parts = gt.split("|")
@@ -93,7 +93,7 @@ def convert_batch(lines, columns):
                 parts = ["."] * ploidy
             if len(parts) != ploidy or any(not re.fullmatch(r"\d+|\.", a) for a in parts):
                 raise ValueError(f"Invalid GT {gt!r} for {fields[0]}:{fields[1]} column {index + 1}")
-            alleles.extend(parts)
+            alleles.extend(parts[i] for i in selected)
         record = "\t".join(fields[:8] + ["GT"] + alleles) + "\n"
         records.append(record)
         coordinates.append(f"{fields[0]}\t{fields[1]}\t{int(fields[1]) + len(fields[3]) - 1}\n")

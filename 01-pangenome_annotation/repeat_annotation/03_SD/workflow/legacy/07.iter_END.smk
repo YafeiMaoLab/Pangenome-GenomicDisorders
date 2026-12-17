@@ -1,3 +1,4 @@
+sd_aligner = workflow.basedir + "/../scripts/refine_alignment.py"
 graph_anchor=config["graph_anchor"]
 import os, re
 ### ref:/home/jmhan/project/APG/github_final/PanSD/output/reference/filt/split/END/REF.end
@@ -21,9 +22,6 @@ candi_dir=config['candi_dir'] ###之前complex region decomposition对应的结�
 base_dir=config['base_dir']
 script_dir=config['script_dir']
 data_dir=config['data_dir']
-regpara=config['reg']
-cen_mask=config['cen']
-acro_mask=config['acro']
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
 VCF=config["vcf"]
@@ -52,9 +50,7 @@ if config.get("chromosomes"):
 
 
 
-T2Tsate=config["satellite_bed"]
 rm=base_dir+"/01_intersim/RM.bed"
-RMsoft=config["repeatmasker_dir"]
 
 
 ALLSAM=name ###including reference
@@ -182,14 +178,15 @@ rule gene_samsim_inte:  ##yes
 
 rule spli_chrom_iter:
     input:
-        rules.gene_samsim_inte.output
+        rules.gene_samsim_inte.output,
+        mask=config["mask"],
     output:
         "{base_dir}03_nonref/01_simpath/{line}/{line}.OK"
     shell:
         '''
         mkdir -p {base_dir}03_nonref/01_simpath/{wildcards.line}
         cd {base_dir}03_nonref/01_simpath/{wildcards.line}
-        bedtools coverage -a {base_dir}03_nonref/01_simpath/{wildcards.line}.sim  -b {acro_mask}  |awk '$7==0'  |cut -f 1-3 >CAN.delacro
+        bedtools coverage -a {base_dir}03_nonref/01_simpath/{wildcards.line}.sim  -b {input.mask:q}  |awk '$7==0'  |cut -f 1-3 >CAN.delacro
         quename=$(cat {candi_dir}01_preproc/cor_name.bed |grep {wildcards.line} |cut -f2)
         input_file="{candi_dir}/01_preproc/conti_path/${{quename}}_REFcor.pos"
         tail -n +2 "$input_file" | cut -f 11 |less -S |tr "@" "\\t" |awk '{{print $1"#"$2"#"$3}}' >{wildcards.line}.lef.tem
@@ -398,7 +395,7 @@ rule minimap_reg: ##yes
         while IFS=$'\\t' read -r col1 col2 col3
         do
         awk -v col1="$col1" -v col2="$col2" -v col3="$col3" '$1==col1 && $2==col2 && $3==col3' $minimap_dir/$prefix.inter.bed > $minimap_dir/$prefix.right
-        minimap2 -c --eqx <(samtools faidx {data_dir}FA/{wildcards.line}.fa  "$col1:$col2-$col3")  <(samtools faidx {data_dir}FA/{wildcards.line}.fa  $(cat $minimap_dir/$prefix.right |awk '{{print $4":"$5"-"$6}}'))  -A 5 -B 4 -O 40 -E 1 -s 3000 -t {threads} -r 1000,1000 -P >> {output.paf}
+        python {sd_aligner:q} minimap2 <(samtools faidx {data_dir}FA/{wildcards.line}.fa  "$col1:$col2-$col3")  <(samtools faidx {data_dir}FA/{wildcards.line}.fa  $(cat $minimap_dir/$prefix.right |awk '{{print $4":"$5"-"$6}}'))  -c --eqx -A 5 -B 4 -O 40 -E 1 -s 1000 -t {threads} -r 1000,1000 -P >> {output.paf}
         done < $minimap_dir/$prefix.left
         fi
         
@@ -411,7 +408,7 @@ rule minimap_reg: ##yes
         while IFS=$'\\t' read -r col1 col2 col3
         do
             awk -v col1="$col1" -v col2="$col2" -v col3="$col3" '$1==col1 && $2==col2 && $3==col3' $minimap_dir/$prefix.bed > $minimap_dir/$prefix.right
-            minimap2 -c --eqx <(samtools faidx {data_dir}FA/{wildcards.line}.fa $(cat $minimap_dir/$prefix.right |awk '{{print $4":"$5"-"$6}}')) <(samtools faidx {data_dir}FA/{wildcards.line}.fa "$col1:$col2-$col3")  -A 5 -B 4 -O 40 -E 1 -s 3000 -t {threads} >> {output.paf}
+            python {sd_aligner:q} minimap2 <(samtools faidx {data_dir}FA/{wildcards.line}.fa $(cat $minimap_dir/$prefix.right |awk '{{print $4":"$5"-"$6}}')) <(samtools faidx {data_dir}FA/{wildcards.line}.fa "$col1:$col2-$col3")  -c --eqx -A 5 -B 4 -O 40 -E 1 -s 1000 -t {threads} >> {output.paf}
         done < $minimap_dir/$prefix.left
         else
         touch {output.paf}

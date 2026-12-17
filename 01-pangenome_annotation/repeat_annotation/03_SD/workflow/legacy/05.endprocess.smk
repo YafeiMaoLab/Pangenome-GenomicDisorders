@@ -1,3 +1,4 @@
+sd_aligner = workflow.basedir + "/../scripts/refine_alignment.py"
 graph_anchor=config["graph_anchor"]
 import os, re
 import os
@@ -6,8 +7,6 @@ candi_dir=config['candi_dir'] ###之前complex region decomposition对应的结�
 base_dir=config['base_dir']
 script_dir=config['script_dir']
 data_dir=config['data_dir']
-regpara=config['reg']
-cen_mask=config['cen']
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
 VCF=config["vcf"]
@@ -95,7 +94,7 @@ rule merge_end:
         """
         mkdir -p {base_dir}/02_refSD/ref_cor/filt/split/endfilt && cd {base_dir}/02_refSD/ref_cor/filt/split/endfilt
         cat {input.refineres} {input.minires} {input.refineres1} {input.minires1} >other.sd
-        Rscript {script_dir}/ref_SD/SD_cordi/scripts/ednfilt.r other.sd  {fasta_file1} {script_dir}/ref_SD/SD_cordi/scripts/cigar_call.py
+        Rscript {script_dir}/ref_SD/SD_cordi/scripts/ednfilt.r other.sd  {fasta_file1} {script_dir}/ref_SD/SD_cordi/scripts/cigar_call.py {sd_aligner:q}
         ls |grep "csv"|less -S |tr "_" "\\t" |less -S |tail -n +3 |awk 'OFS="_"{{print $1,$2}}' |sort |uniq |less -S >chlist
         Rscript {script_dir}/ref_SD/SD_cordi/scripts/run2filt.r
         echo "A"
@@ -119,7 +118,7 @@ rule merge_end2:
         """
         mkdir -p {base_dir}/02_refSD/ref_cor/filt/split/endfilt1 && cd {base_dir}/02_refSD/ref_cor/filt/split/endfilt1
         less -S  {input} |cut -f 1-12 >panSD_T2T.bed
-        Rscript {script_dir}/ref_SD/SD_cordi/scripts/endfilt2.r panSD_T2T.bed  {fasta_file1} {script_dir}/ref_SD/SD_cordi/scripts/cigar_call.py
+        Rscript {script_dir}/ref_SD/SD_cordi/scripts/endfilt2.r panSD_T2T.bed  {fasta_file1} {script_dir}/ref_SD/SD_cordi/scripts/cigar_call.py {sd_aligner:q}
         ls |grep "csv"|less -S |tr "_" "\\t" |less -S |tail -n +3 |awk 'OFS="_"{{print $1,$2}}' |sort |uniq |less -S >chlist
         Rscript {script_dir}/ref_SD/SD_cordi/scripts/run2filt.r
         shopt -s nullglob

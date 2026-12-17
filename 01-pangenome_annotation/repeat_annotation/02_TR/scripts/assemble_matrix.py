@@ -8,7 +8,8 @@ import math
 from pathlib import Path
 
 from ins_region_masks import Regions
-from tr_overlap_filter import suppress
+from tr_window_limit import exceeds_limit
+from anchor_union_region import ANCHOR_FIELDS
 
 
 def table(path):
@@ -34,13 +35,19 @@ def contains(graph, coords):
     return pos >= 0 and end <= ends[pos]
 
 
+def reference_type(cn):
+    if cn == ".":
+        return "NONREF"
+    return "NONREF" if float(cn) < 2 else "REF"
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--catalog", required=True)
     p.add_argument("--samples", required=True)
+    p.add_argument("--panel", required=True)
     p.add_argument("--output", required=True)
-    p.add_argument("--removed", required=True)
-    p.add_argument("--overlap-filter", action="store_true")
+    p.add_argument("--anchors", required=True)
     p.add_argument("--output-type", required=True, choices=["REF", "Other", "INS"])
     p.add_argument("--reference-mask", required=True)
     args = p.parse_args()
@@ -48,7 +55,6 @@ def main():
         reader = csv.DictReader(f, delimiter="\t")
         meta = reader.fieldnames
         rows = {}
-        ref_intervals = {}
         ref_mask = Regions(args.reference_mask)
         for row in reader:
             uid = row["TR_id"]
@@ -60,24 +66,19 @@ def main():
             if row["ref_chrom"] == "chrY" or (ref and ref_mask.overlaps(*ref)):
                 continue
             rows[uid] = row
-            if ref:
-                ref_intervals[uid] = ref
     manifest = Path(args.samples).resolve()
     with table(manifest) as f:
         samples = list(csv.DictReader(f, delimiter="\t"))
     names = [r["sample"] for r in samples]
     if not names or len(names) != len(set(names)) or set(names).intersection(meta):
         raise ValueError("Invalid or duplicate sample names")
-    removals = []
-
-    def prune(frame, hits):
-        removed = suppress([(uid, *coords) for uid, coords in hits.items() if uid in rows])
-        for entry in removed:
-            rows.pop(entry["removed_TR"])
-            removals.append((frame, entry["removed_TR"], entry["kept_TR"], entry["overlap_bp"]))
-
-    if args.overlap_filter:
-        prune("reference", ref_intervals)
+    with table(args.panel) as f:
+        refs = [r["sample"] for r in csv.DictReader(f, delimiter="\t") if r["role"] == "reference"]
+    if len(refs) != 1 or refs[0] not in names:
+        raise ValueError("Expected one reference sample present in the matrix")
+    if "TR_source" in names:
+        raise ValueError("Reserved column name TR_source")
+    ref_index = names.index(refs[0])
     row_indices = {uid: i for i, uid in enumerate(rows)}
     value_codes = {".": 0}
     labels = ["."]
@@ -87,7 +88,6 @@ def main():
         mask = Regions(manifest.parent / sample["mask"])
         graph = Regions(manifest.parent / sample["graph"])
         calls = manifest.parent / sample["calls"]
-        hits = {}
         column = array("I", [0]) * len(row_indices)
         values[name] = column
         seen = set()
@@ -108,7 +108,7 @@ def main():
                     raise ValueError(f"Expected zero for confirmed_absent: {name}, {uid}")
                 window = interval(row, ("contig", "window_start", "window_end"))
                 matched = interval(row, ("contig", "match_start", "match_end"))
-                if window and window[2] - window[1] > 10000:
+                if window and exceeds_limit(window[1], window[2]):
                     continue
                 coords = matched or window
                 if not coords or coords[0].rsplit("#", 1)[-1] == "chrY":
@@ -122,23 +122,32 @@ def main():
                     value_codes[label] = code
                     labels.append(label)
                 column[row_indices[uid]] = code
-                if cn > 0 and matched:
-                    hits[uid] = matched
-        if args.overlap_filter:
-            prune(name, hits)
-    for dest in (args.output, args.removed):
-        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     temp = Path(args.output + ".tmp")
     with gzip.open(temp, "wt", compresslevel=1) as f:
         writer = csv.writer(f, delimiter="\t", lineterminator="\n")
-        writer.writerow(meta + names)
+        writer.writerow(["TR_id", "TR_type", "TR_source", *meta[2:], *names])
         for uid, row in rows.items():
-            writer.writerow([row[k] for k in meta] + [labels[values[n][row_indices[uid]]] for n in names])
+            calls = [labels[values[n][row_indices[uid]]] for n in names]
+            writer.writerow([uid, reference_type(calls[ref_index]), row["TR_type"],
+                             *(row[k] for k in meta[2:]), *calls])
     temp.replace(args.output)
-    with open(args.removed, "w", newline="") as f:
-        writer = csv.writer(f, delimiter="\t", lineterminator="\n")
-        writer.writerow(["frame", "removed_TR", "kept_TR", "overlap_bp"])
-        writer.writerows(removals)
+    if args.anchors:
+        # Stream one sample at a time before pooled overlap filtering.
+        tmp = Path(args.anchors + ".tmp")
+        with gzip.open(tmp, "wt", compresslevel=1) as f:
+            writer = csv.writer(f, delimiter="\t", lineterminator="\n")
+            writer.writerow(["TR_id", "sample", "CN", *ANCHOR_FIELDS])
+            for sample in samples:
+                name = sample["sample"]
+                with table(manifest.parent / sample["calls"]) as src:
+                    for call in csv.DictReader(src, delimiter="\t"):
+                        uid = call["TR_id"]
+                        if uid not in rows:
+                            continue
+                        cn = labels[values[name][row_indices[uid]]]
+                        writer.writerow([uid, name, cn, *(call.get(k) or "." for k in ANCHOR_FIELDS)])
+        tmp.replace(args.anchors)
 
 
 if __name__ == "__main__":

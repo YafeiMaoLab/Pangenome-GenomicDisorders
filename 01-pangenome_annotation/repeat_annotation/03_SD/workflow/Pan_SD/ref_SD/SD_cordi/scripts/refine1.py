@@ -9,6 +9,7 @@ parser = argparse.ArgumentParser(description='CIGAR-CALCULATE')
 parser.add_argument('--i', help='input file')
 parser.add_argument('--o', help='output file')
 parser.add_argument('--fa', help='REF fasta')
+parser.add_argument('--aligner', required=True)
 args = parser.parse_args()
 #FA="/dssg/home/acct-clsmyf/clsmyf-user1/data/chm13v2.0.fa"
 FA=args.fa
@@ -60,15 +61,13 @@ def minimap_align(rchr, rs, ree, qchr, qs, qe, next_situation):
 	shifted_re = int(ree) + next_situation[1]
 	shifted_qs = int(qs) + next_situation[2]
 	shifted_qe = int(qe) + next_situation[3]
-	command = f"minimap2 -c --eqx <(samtools faidx {FA} {rchr}:{shifted_rs}-{shifted_re}) <(samtools faidx {FA} {qchr}:{shifted_qs}-{shifted_qe}) -A 5 -B 4 -O 40 -E 1 -s 3000"
+	if min(shifted_rs, shifted_qs) < 1 or shifted_rs > shifted_re or shifted_qs > shifted_qe:
+		return []
+	command = f'python "{args.aligner}" minimap2 <(samtools faidx {FA} {rchr}:{shifted_rs}-{shifted_re}) <(samtools faidx {FA} {qchr}:{shifted_qs}-{shifted_qe}) -c --eqx -A 5 -B 4 -O 40 -E 1 -s 1000'
 	result = subprocess.run(command, shell=True, executable='/bin/bash', capture_output=True, text=True)
-	align = result.stdout
-	if align == "":
-		return None
-	alignlist = align.strip().split('\t')
-	e = cal_iden(alignlist)
-	return e
-
+	if result.returncode:
+		raise RuntimeError(result.stderr)
+	return [cal_iden(row.split('\t')) for row in result.stdout.splitlines()]
 
 
 with open(args.i, 'r') as f:
@@ -102,24 +101,11 @@ with open(args.o, 'w') as f:
 				qchr = line[3]
 				qs = int(line[4])
 				qe = int(line[5])
-				e = minimap_align(rchr, rs, ree, qchr, qs, qe, next_situation)
-				if e is None:
-					continue
-				delta_identity = e[0] - best_identity
-				if delta_identity >= 0:
-					best_identity = e[0]
-					rs = e[5]
-					ree = e[6]
-					qs = e[7]
-					qe = e[8]
-					if e[0] >= 0.9 and e[1]>=1000:
-						print(e)
-						output_line = "\t".join(line + list(map(str, e))) + "\n"
-						f.write(output_line)
-						output_file.append(output_line)
-						output_id.append(line[0])
+				hits = minimap_align(rchr, rs, ree, qchr, qs, qe, next_situation)
+				for e in hits:
+					if e[0] >= max(best_identity, 0.9) and e[1] >= 1000:
+						f.write("\t".join(line + list(map(str, e))) + "\n")
 						found = True
-						break
 				if found:
 					break
 			if found:

@@ -2,6 +2,7 @@
 import argparse
 import csv
 import json
+import os
 from pathlib import Path
 
 
@@ -9,7 +10,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("candidates", "samples", "pair-root", "bed-root", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--cohort", required=True, choices=("APG", "HPRC2"))
     parser.add_argument("--chromosomes", nargs="+", required=True)
     args = parser.parse_args()
     if "chrY" in args.chromosomes or len(set(args.chromosomes)) != len(args.chromosomes):
@@ -42,7 +42,7 @@ def main():
             sample = row["sample"]
             fasta = Path(row["fasta"]).resolve(strict=True)
             Path(str(fasta) + ".fai").resolve(strict=True)
-            common = dict(cohort=args.cohort, chrom=chrom, sample=sample, fasta=str(fasta), old=str(old.resolve()))
+            common = dict(motif_settings=os.environ.get("PANVNTR_MOTIF", ""), chrom=chrom, sample=sample, fasta=str(fasta), old=str(old.resolve()))
             if has_ins:
                 target = (root / "INS" / chrom / "targets" / "samples" / (sample + ".tsv")).resolve(strict=True)
                 jobs.append(dict(common, kind="INS", catalog=str(ins), targets=str(target)))

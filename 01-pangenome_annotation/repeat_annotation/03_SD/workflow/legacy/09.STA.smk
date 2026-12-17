@@ -21,9 +21,6 @@ candi_dir=config['candi_dir'] ###之前complex region decomposition对应的结�
 base_dir=config['base_dir']
 script_dir=config['script_dir']
 data_dir=config['data_dir']
-regpara=config['reg']
-cen_mask=config['cen']
-acro_mask=config['acro']
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
 VCF=config["vcf"]
@@ -52,9 +49,7 @@ if config.get("chromosomes"):
 
 
 
-T2Tsate=config["satellite_bed"]
 rm=base_dir+"/01_intersim/RM.bed"
-RMsoft=config["repeatmasker_dir"]
 
 
 ALLSAM=name ###including reference
@@ -190,7 +185,7 @@ rule statistic:
 #         tail -n +2 "$input_file" | cut -f 11 |less -S |tr "@" "\\t" |awk '{{print $1"#"$2"#"$3}}' >{wildcards.line}.lef.tem
 #         tail -n +2 "$input_file" | awk 'OFS="\\t"{{print $9,$10,$12,$7,$8}}'> {wildcards.line}.rig.tem
 #         paste {wildcards.line}.lef.tem {wildcards.line}.rig.tem >{wildcards.line}.tem
-#         bedtools coverage -a {wildcards.line}.tem -b {acro_mask} |awk '$10==0' |grep -v "chrY" |cut -f 4-6 |tr "@" "\\t" |awk 'OFS="\\t"{{print $1"#"$2"#"$3,$4,$5}}' >{wildcards.line}.cor.hign
+#         bedtools coverage -a {wildcards.line}.tem -b {input.mask:q} |awk '$10==0' |grep -v "chrY" |cut -f 4-6 |tr "@" "\\t" |awk 'OFS="\\t"{{print $1"#"$2"#"$3,$4,$5}}' >{wildcards.line}.cor.hign
 #         '''
 
 

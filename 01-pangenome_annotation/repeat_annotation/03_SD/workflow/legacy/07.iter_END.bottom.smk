@@ -1,3 +1,4 @@
+sd_aligner = workflow.basedir + "/../scripts/refine_alignment.py"
 graph_anchor=config["graph_anchor"]
 import os, re
 ### ref:/home/jmhan/project/APG/github_final/PanSD/output/reference/filt/split/END/REF.end
@@ -21,9 +22,6 @@ candi_dir=config['candi_dir'] ###之前complex region decomposition对应的结�
 base_dir=config['base_dir']
 script_dir=config['script_dir']
 data_dir=config['data_dir']
-regpara=config['reg']
-cen_mask=config['cen']
-acro_mask=config['acro']
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
 VCF=config["vcf"]
@@ -52,9 +50,7 @@ if config.get("chromosomes"):
 
 
 
-T2Tsate=config["satellite_bed"]
 rm=base_dir+"/01_intersim/RM.bed"
-RMsoft=config["repeatmasker_dir"]
 
 
 ALLSAM=name ###including reference
@@ -160,7 +156,7 @@ rule process_line1_samSD_iter: ##yes
       [ -f all.paf ] && rm all.paf
       while IFS=$'\t' read -r col1 col2 col3 col4 col5 col6 col7 col8 col9 col10
       do
-      minimap2 -c --eqx <(samtools faidx  $fa "$col3":"$col5"-"$col6") <(samtools faidx  $fa "$col7":"$col9"-"$col10" ) -A 5 -B 4 -O 40 -E 1 -s 3000 -t {threads} >>all.paf
+      python {sd_aligner:q} minimap2 <(samtools faidx  $fa "$col3":"$col5"-"$col6") <(samtools faidx  $fa "$col7":"$col9"-"$col10" ) -c --eqx -A 5 -B 4 -O 40 -E 1 -s 1000 -t {threads} >>all.paf
       done < ../AL_sim_delnosam.txt
       
       python {script_dir}/ref_SD/sam_sd/scripts/paf2bed.py  --paf  all.paf  --o  all.end.statistics
@@ -354,7 +350,7 @@ rule gene_align:
         do
             awk -F "\\t" -v col1="$col1" -v col2="$col2" -v col3="$col3" '$1==col1 && $2==col2 && $3==col3' {wildcards.sam}.minimapin1 > {wildcards.sam}.right
             cat {wildcards.sam}.right
-            minimap2 -c --eqx <(samtools faidx $fa "$col1:$col2-$col3") <(samtools faidx $fa $(cat {wildcards.sam}.right |awk '{{print $4":"$5"-"$6}}'))   -A 5 -B 4 -O 40 -E 1 -s 3000 -t {threads} >> {wildcards.sam}.paf
+            python {sd_aligner:q} minimap2 <(samtools faidx $fa "$col1:$col2-$col3") <(samtools faidx $fa $(cat {wildcards.sam}.right |awk '{{print $4":"$5"-"$6}}'))   -c --eqx -A 5 -B 4 -O 40 -E 1 -s 1000 -t {threads} >> {wildcards.sam}.paf
         done <{wildcards.sam}.left
         python {script_dir}/ref_SD/sam_sd/scripts/paf2bed.py  --paf  {wildcards.sam}.paf  --o {wildcards.sam}.all1.end.statistics
         '''

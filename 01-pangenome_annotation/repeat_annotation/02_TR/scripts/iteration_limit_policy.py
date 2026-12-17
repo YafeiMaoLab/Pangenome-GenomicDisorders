@@ -2,6 +2,12 @@
 from copy import deepcopy
 import math
 
+def limit_status(info):
+    if info.get("expanded_window_limit"):
+        return "iteration_window_exceeds_limit"
+    return f"iteration_limit_{info['limit']}"
+
+
 def iteration_limit_info(info,converged_cn):
     report=deepcopy(info or {})
     try:stable=float(converged_cn)
@@ -18,7 +24,7 @@ def iteration_limit_info(info,converged_cn):
         'unmatched_phases_only' if hit and stable>0 else
         'no_converged_match' if hit else 'none')
     if report.get('expanded_window_limit'):
-        report.update(invalidates_CN=True, limit_effect='iteration_window_exceeds_10kb')
+        report.update(invalidates_CN=True, limit_effect='iteration_window_exceeds_limit')
     else:
         report.pop('expanded_window_limit', None)
     return report

@@ -1,8 +1,9 @@
-"""Integrate existing Other by exact reference interval, within one cohort."""
+"""Integrate existing Other by exact reference interval."""
 import argparse,bisect,csv,json,sys,multiprocessing,time
 from collections import Counter,defaultdict
 from functools import lru_cache
 from pathlib import Path
+from legacy.tr_motif import MOTIF, keep_tr, REVIEW_DISTANCE
 from datetime import datetime
 from zoneinfo import ZoneInfo
 csv.field_size_limit(sys.maxsize)
@@ -43,13 +44,13 @@ def process_locus(task):
     return key,chosen,cost,dist
 def main():
     p=argparse.ArgumentParser()
-    for k in ('input','annotation','chrom','cohort','outdir'):p.add_argument('--'+k,required=True)
+    for k in ('input','annotation','chrom','outdir'):p.add_argument('--'+k,required=True)
     p.add_argument('--workers',type=int,default=20)
     p.add_argument('--kind',choices=('other','ins'),default='other')
     a=p.parse_args();out=Path(a.outdir);out.mkdir(parents=True,exist_ok=True)
     if a.workers<1:p.error('--workers must be positive')
     started=time.monotonic();last_log=started
-    progress('start',cohort=a.cohort,chrom=a.chrom,workers=a.workers,input=a.input)
+    progress('start',chrom=a.chrom,workers=a.workers,input=a.input)
     intervals=[]
     with open(a.annotation) as f:
         for line in f:
@@ -63,7 +64,7 @@ def main():
     ends=[e for s,e in merged];groups=defaultdict(lambda:defaultdict(set));raw=defaultdict(Counter);stats=Counter()
     progress('annotation_ready',merged_intervals=len(merged),elapsed_seconds=round(time.monotonic()-started,2))
     with open(a.input) as f,(out/'members.tsv.tmp').open('w') as mf,(out/'excluded.tsv.tmp').open('w') as ef:
-        w=csv.writer(mf,delimiter='\t');w.writerow(['record_id','locus_id','sample','ref_chrom','ref_start','ref_end','original_motif','canonical_motif','sample_path','keynode','nodes'])
+        w=csv.writer(mf,delimiter='\t');w.writerow(['record_id','locus_id','sample','ref_chrom','ref_start','ref_end','original_motif','canonical_motif','sample_path','keynode','nodes','trf_score'])
         ew=csv.writer(ef,delimiter='\t');ew.writerow(['record_id','reason'])
         for n,z in enumerate(csv.DictReader(f,delimiter='\t'),1):
             stats['input_records']+=1;reason=''
@@ -88,15 +89,17 @@ def main():
             if not reason:
                 try:m=canonical(z['5'])
                 except ValueError:reason='invalid_motif'
+            if not reason and a.kind == 'other' and not keep_tr(m, e-s):
+                reason = 'outside_tr_length_limits'
             if reason:stats[reason]+=1;ew.writerow([n,reason]);continue
-            locus=f'{a.cohort}:{a.chrom}:{s}-{e}'
+            locus=f'{a.chrom}:{s}-{e}'
             if a.kind=='ins':locus=f'INS:{locus}'
             sample='_'.join(z['7'].split('@')[:2])
             groups[s,e][m].add(sample);raw[s,e][z['5']]+=1
-            w.writerow([n,locus,sample,a.chrom,s,e,z['5'],m,z['7'],z['12'],z['13']]);stats['retained_records']+=1
+            w.writerow([n,locus,sample,a.chrom,s,e,z['5'],m,z['7'],z['12'],z['13'],z.get('trf_score','.') ]);stats['retained_records']+=1
     progress('grouping_complete',loci=len(groups),counts=dict(stats),elapsed_seconds=round(time.monotonic()-started,2))
     with (out/'catalog.tsv.tmp').open('w') as cf,(out/'motifs.tsv.tmp').open('w') as tf:
-        cw=csv.writer(cf,delimiter='\t');cw.writerow(['locus_id','cohort','ref_chrom','ref_start','ref_end','unified_motif','sample_count','motif_count','original_motif_counts','status'])
+        cw=csv.writer(cf,delimiter='\t');cw.writerow(['locus_id','ref_chrom','ref_start','ref_end','unified_motif','sample_count','motif_count','original_motif_counts','status'])
         tw=csv.writer(tf,delimiter='\t');tw.writerow(['locus_id','canonical_motif','sample_support','weighted_mean_distance','distance_to_unified_motif','samples'])
         ordered_keys=sorted(groups)
         next_key=ordered_keys[0] if ordered_keys else None
@@ -114,11 +117,11 @@ def main():
                     progress('motif_comparison_wait',completed=completed,total_loci=len(groups),next_ref_interval=next_key,elapsed_seconds=round(time.monotonic()-started,2))
                     continue
                 (s,e),chosen,cost,dist=result
-                support=groups[s,e];locus=f'{a.cohort}:{a.chrom}:{s}-{e}'
+                support=groups[s,e];locus=f'{a.chrom}:{s}-{e}'
                 if a.kind=='ins':locus=f'INS:{locus}'
-                samples=set().union(*support.values());status='heterogeneous_review' if max(dist.values())>0.2 else 'ok'
+                samples=set().union(*support.values());status='heterogeneous_review' if max(dist.values())>REVIEW_DISTANCE else 'ok'
                 stats['loci']+=1;stats[status]+=1
-                cw.writerow([locus,a.cohort,a.chrom,s,e,chosen,len(samples),len(support),json.dumps(raw[s,e],sort_keys=True),status])
+                cw.writerow([locus,a.chrom,s,e,chosen,len(samples),len(support),json.dumps(raw[s,e],sort_keys=True),status])
                 for m in sorted(support):tw.writerow([locus,m,len(support[m]),cost[m],dist[m],','.join(sorted(support[m]))])
                 completed+=1
                 now=time.monotonic()
@@ -132,6 +135,6 @@ def main():
         finally:
             if pool:pool.close();pool.join()
     for name in ('catalog.tsv','motifs.tsv','members.tsv','excluded.tsv'):(out/(name+'.tmp')).replace(out/name)
-    (out/'summary.json').write_text(json.dumps({'cohort':a.cohort,'chrom':a.chrom,'workers':a.workers,'task_unit':'one ref locus','group_key':'exact existing ref chromosome/start/end; no graph remapping','annotation':a.annotation,'annotation_filter':'ConsensusSize>1' if a.kind=='other' else 'not applied to insertion point','kind':a.kind,'counts':dict(stats)},indent=2))
+    (out/'summary.json').write_text(json.dumps({'chrom':a.chrom,'workers':a.workers,'task_unit':'one ref locus','group_key':'exact existing ref chromosome/start/end; no graph remapping','annotation':a.annotation,'annotation_filter':'ConsensusSize>1' if a.kind=='other' else 'not applied to insertion point','kind':a.kind,'counts':dict(stats)},indent=2))
     progress('finished',counts=dict(stats),elapsed_seconds=round(time.monotonic()-started,2),output=str(out))
 if __name__=='__main__':main()

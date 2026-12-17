@@ -5,6 +5,7 @@ import csv
 from pathlib import Path
 import re
 
+from anchor_union_region import ANCHOR_FIELDS, select_call
 from matrix_inputs import CALL, META, rows, write
 
 ID = re.compile(r"(.+)_(\d+)_(\d+)@\d+")
@@ -55,31 +56,36 @@ def main():
         for sample in panel.values():
             out = stack.enter_context((args.output / (sample + ".tsv.tmp")).open("w", newline=""))
             writers[sample] = csv.writer(out, delimiter="\t", lineterminator="\n")
-            writers[sample].writerow(CALL)
+            writers[sample].writerow([*CALL,*ANCHOR_FIELDS])
         for chrom in args.chromosomes:
             hits = {}
             for path in sorted((args.legacy_root / chrom).glob("*pos.csv")):
                 for row in rows(path):
                     uid, sample = row["0"], panel.get(row["2"])
-                    if not sample or uid not in values:
+                    if not sample or uid not in values or row.get("status") == "invalid_window":
                         continue
                     a, b = row["4"], row["5"]
                     if not a.isdigit() or not b.isdigit() or int(a) < 1 or int(a) > int(b):
                         continue
                     hit = (row["3"], int(a) - 1, b)
-                    key = uid, sample
-                    hits[key] = hit if key not in hits or hits[key] == hit else None
+                    key = uid, sample, row.get("status") == "confirmed_absent"
+                    hits.setdefault(key,[]).append((hit[0],hit[1],int(b),float(row["1"]),(hit,[row.get(k,".") for k in ANCHOR_FIELDS])))
             for uid, item in values.items():
                 if ID.fullmatch(uid)[1].rsplit("#", 1)[-1] != chrom:
                     continue
                 for sample, cn in item:
-                    coords = hits.get((uid, sample))
                     try:
                         float(cn)
                     except ValueError:
                         continue
-                    if coords:
-                        writers[sample].writerow((uid, "called", cn, *coords, ".", "."))
+                    zero = float(cn) == 0
+                    coords = select_call(hits.get((uid, sample, zero), []))
+                    if coords and zero:
+                        (contig, lo, hi), evidence = coords
+                        writers[sample].writerow((uid, "confirmed_absent", 0, contig, ".", ".", lo, hi, *evidence))
+                    elif coords:
+                        hit, evidence = coords
+                        writers[sample].writerow((uid, "called", cn, *hit, ".", ".", *evidence))
     for sample in panel.values():
         (args.output / (sample + ".tsv.tmp")).replace(args.output / (sample + ".tsv"))
 

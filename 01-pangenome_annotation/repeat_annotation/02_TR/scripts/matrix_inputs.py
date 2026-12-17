@@ -39,7 +39,7 @@ def candidate_rows(source, chroms, kind):
                        row["motif"], ".", row["source_sample"], row["source_start"], row["source_end"])
 
 
-def matrix_inputs(scratch, flow, native_ref, panel_path, samples, candidates, recount, chroms, cohort, kinds=KINDS):
+def matrix_inputs(scratch, flow, native_ref, panel_path, samples, candidates, recount, chroms, kinds=KINDS):
     ref, = [sample for sample, row in samples.items() if row["role"] == "reference"]
     python = sys.executable
 
@@ -72,7 +72,7 @@ def matrix_inputs(scratch, flow, native_ref, panel_path, samples, candidates, re
                     if kind == "Other" and sample == ref:
                         native.append(candidates / kind / chrom / "reference.tsv")
                     else:
-                        path = recount / kind / cohort / chrom / (sample + ".tsv")
+                        path = recount / kind / chrom / (sample + ".tsv")
                         if kind == "INS":
                             catalog = candidates / "INS" / chrom / "catalog/catalog.tsv"
                             if not catalog.stat().st_size:

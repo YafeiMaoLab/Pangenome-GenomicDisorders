@@ -18,13 +18,13 @@ import pysam
 
 from ins_node_alignment import read_nodes
 from recount_ins_nodes import NodeIndex, table
-from anchor_union_region import ins_region as resolve_paths
-from recount_other_reference import count_windows
+from anchor_union_region import ANCHOR_FIELDS, DIRECT, ins_region as resolve_paths
+from recount_other_reference import count_windows, confirmed_zero
 from ins_region_masks import sample_overlap
-from iteration_limit_policy import iteration_limit_info
+from iteration_limit_policy import iteration_limit_info, limit_status
 from tr_window_limit import exceeds_limit
 
-NODE_LOCATION_VERSION="node_union_fast_v2"
+NODE_LOCATION_VERSION="internal_only_v1"
 
 
 def main():
@@ -35,7 +35,6 @@ def main():
     parser.add_argument('--locate-only',action='store_true')
     parser.add_argument('--reuse-calls',type=Path)
     parser.add_argument('--locus-ids',type=Path)
-    parser.add_argument('--cohort',choices=['APG','HPRC2'])
     parser.add_argument('--exclude-masked-regions',action='store_true')
     parser.add_argument('--fast-overlap',action='store_true')
     parser.add_argument('--fast-distance',action='store_true')
@@ -56,8 +55,6 @@ def main():
     # Capture actual fatal signals; avoid a background timed stack dumper.
     faulthandler.enable()
     progress('loading_catalog',node_location_version=NODE_LOCATION_VERSION)
-    if args.exclude_masked_regions and not args.cohort:
-        parser.error('--cohort is required for regional exclusion')
     loci=table(args.catalog)
     progress('catalog_loaded',loci=len(loci))
     if args.locus_ids:
@@ -132,25 +129,26 @@ def main():
                     preliminary[uid]=result
                     continue
                 spec=dict(id=uid,start=int(locus['source_start']),end=int(locus['source_end']),
-                          nodes=set(locus['nodes'].split(',')),budget=max(20,min(200,math.ceil(float(locus['tr_length_bp'])))))
+                          nodes=set(locus['nodes'].split(',')))
                 if locus['source_sample']==args.sample:
                     contigs={h[1] for hits in sources[uid].values() for h in hits if h[0]==args.sample}
                     if len(contigs)!=1:raise ValueError('Ambiguous source contig')
-                    window=(next(iter(contigs)),spec['start'],spec['end'],'source_coordinate','source_coordinate')
+                    windows=[(next(iter(contigs)),spec['start'],spec['end'],'source_coordinate','source_coordinate',spec['start'],spec['end'],DIRECT)]
                     status,evidence='anchored',[]
                 else:
-                    window,status,evidence=resolve_paths(spec,sources[uid],{p:paths[p] for p in sorted(relevant)})
+                    windows,status,evidence=resolve_paths(spec,sources[uid],{p:paths[p] for p in sorted(relevant)})
                 for item in evidence:
                     audit.write(json.dumps(item)+'\n')
-                result.update(status=status,anchor_budget_bp=spec['budget'])
-                if window:
-                    chrom,lo,hi,left,right=window
+                result.update(status=status)
+                for window in windows:
+                    chrom,lo,hi,left,right,core_lo,core_hi,info=window
+                    result.update(zip(ANCHOR_FIELDS,info))
                     if exceeds_limit(lo,hi):
-                        result.update(status='window_exceeds_10kb',sample_contig=chrom,window_start=lo,window_end=hi,left_node=left,right_node=right)
+                        result.update(status='window_exceeds_limit',sample_contig=chrom,window_start=lo,window_end=hi,left_node=left,right_node=right)
                         preliminary[uid]=result
                         continue
                     if args.exclude_masked_regions:
-                        masked=sample_overlap(args.cohort,args.sample,chrom,lo,hi)
+                        masked=sample_overlap(args.sample,chrom,lo,hi)
                         if masked:
                             result.update(status='masked_target_'+masked,sample_contig=chrom,
                                           window_start=lo,window_end=hi,left_node=left,right_node=right)
@@ -160,9 +158,9 @@ def main():
                         raise ValueError('Unknown or ambiguous contig '+chrom)
                     index=len(rows)
                     rows.append({0:uid,'1':uid,'2':0,'3':0,'5':locus['motif'],
-                                 '12':'window','13':'window','chr':aliases[chrom][0],'corres_path':index})
+                                 '12':'window','13':'window','chr':aliases[chrom][0],'corres_path':index,'core':(core_lo,core_hi)})
                     starts[index],ends[index]={'window':lo},{'window':hi}
-                    mapped[uid]=(index,window,spec)
+                    mapped[index]=(uid,window,spec,locus)
                     result.update(sample_contig=chrom,window_start=lo,window_end=hi,left_node=left,right_node=right)
                 preliminary[uid]=result
         progress('counting_CN',windows=len(rows),max_window_bp=max((ends[i]['window']-starts[i]['window'] for i in starts),default=0))
@@ -183,20 +181,21 @@ def main():
         if len(calls)!=len(rows) or len(metadata)!=len(rows):
             raise ValueError('Counter row mismatch')
         iteration_audit={}
-        for locus in loci:
-            uid=locus['locus_id']
-            if uid not in mapped:
-                continue
-            index,window,spec=mapped[uid]
+        valid=defaultdict(list)
+        zeros=defaultdict(list)
+        blocked={uid for uid,r in preliminary.items() if r['status'].startswith(('masked_', 'window_exceeds'))}
+        for index,(uid,window,spec,locus) in mapped.items():
+            iteration_audit.pop(uid,None)
             call,meta=calls[index],metadata[index]
             if meta[0]!=index:
                 raise ValueError('Counter order mismatch')
-            chrom,lo,hi,_,_=window
+            chrom,lo,hi,left,right,_,_,info=window
+            preliminary[uid].update(zip(ANCHOR_FIELDS,info))
             matched=float(call[2])>0
             overlaps=matched and int(call[5])<=hi and int(call[6])>lo
             status='called' if overlaps else ('outside_initial_window_review' if matched else 'no_call_legacy')
             if matched and args.exclude_masked_regions:
-                masked=sample_overlap(args.cohort,args.sample,chrom,max(0,int(call[5])-1),int(call[6]))
+                masked=sample_overlap(args.sample,chrom,max(0,int(call[5])-1),int(call[6]))
                 if masked:
                     status='masked_target_match_'+masked
                     overlaps=False
@@ -204,18 +203,45 @@ def main():
             if iteration_info.get('hit_limit') or iteration_info.get('expanded_window_limit'):
                 iteration_audit[uid]=iteration_info
                 if iteration_info['invalidates_CN'] and not status.startswith('masked_'):
-                    status=iteration_info['limit_effect'] if iteration_info.get('expanded_window_limit') else 'iteration_limit_50';overlaps=False
+                    status=limit_status(iteration_info);overlaps=False
             supported=set()
             if matched:
                 for path in by_source[str(resolved(locus['source_bed']))]:
                     for node in spec['nodes']:
                         if any(h[1]==chrom and h[2]<int(call[6]) and h[3]>int(call[5]) for h in paths[path].get(node,())):
                             supported.add(node)
-            preliminary[uid].update(status=status,CN=call[2] if overlaps else '.',raw_CN=call[2],
+            preliminary[uid].update(sample_contig=chrom,window_start=lo,window_end=hi,
+                left_node=left,right_node=right,status=status,CN=call[2] if overlaps else '.',raw_CN=call[2],
                 legacy_called_start=call[5],legacy_called_end=call[6],forward_CN=meta[1],reverse_CN=meta[2],
                 matched_source_TR_nodes=','.join(sorted(supported)))
+            if confirmed_zero(call, meta[1], meta[2]):
+                row = preliminary[uid].copy()
+                row.update(status='confirmed_absent', CN=0, legacy_called_start='', legacy_called_end='')
+                zeros[uid].append((chrom,lo,hi,0,row))
+            else:
+                blocked.add(uid)
+            if overlaps:
+                valid[uid].append((chrom,int(call[5])-1,int(call[6]),call[2],
+                                   (preliminary[uid].copy(),iteration_audit.get(uid))))
+        from anchor_union_region import select_call
+        for uid in zeros.keys() - blocked:
+            winner = select_call(zeros[uid])
+            if winner is None:
+                preliminary[uid].update(status='ambiguous_paths', CN='.')
+            else:
+                preliminary[uid] = winner
+        for uid,hits in valid.items():
+            winner=select_call(hits)
+            iteration_audit.pop(uid,None)
+            if winner is None:
+                previous=preliminary[uid]
+                preliminary[uid]={k:previous[k] for k in ('locus_id','sample','unified_motif')}
+                preliminary[uid].update(status='ambiguous_paths',CN='.',raw_CN='.')
+            else:
+                preliminary[uid],info=winner
+                if info: iteration_audit[uid]=info
         args.output.with_suffix('.iterations.json').write_text(json.dumps(iteration_audit))
-        fields=['locus_id','sample','unified_motif','status','CN','raw_CN','anchor_budget_bp',
+        fields=['locus_id','sample','unified_motif','status','CN','raw_CN',*ANCHOR_FIELDS,
                 'sample_contig','window_start','window_end','left_node','right_node',
                 'legacy_called_start','legacy_called_end','forward_CN','reverse_CN','matched_source_TR_nodes']
         with (work/'result.tsv').open('w') as stream:

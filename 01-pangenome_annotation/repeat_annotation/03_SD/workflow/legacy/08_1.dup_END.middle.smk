@@ -21,9 +21,6 @@ candi_dir=config['candi_dir'] ###之前complex region decomposition对应的结�
 base_dir=config['base_dir']
 script_dir=config['script_dir']
 data_dir=config['data_dir']
-regpara=config['reg']
-cen_mask=config['cen']
-acro_mask=config['acro']
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
 VCF=config["vcf"]
@@ -52,9 +49,7 @@ if config.get("chromosomes"):
 
 
 
-T2Tsate=config["satellite_bed"]
 rm=base_dir+"/01_intersim/RM.bed"
-RMsoft=config["repeatmasker_dir"]
 
 
 ALLSAM=name ###including reference
@@ -254,7 +249,7 @@ rule gene_path_dup:  ##yes
 #         do
 #             awk -F "\\t" -v col1="$col1" -v col2="$col2" -v col3="$col3" '$1==col1 && $2==col2 && $3==col3' {wildcards.sam}.minimapin1 > {wildcards.sam}.right
 #             cat {wildcards.sam}.right
-#             minimap2 -c --eqx <(samtools faidx $fa "$col1:$col2-$col3") <(samtools faidx $fa $(cat {wildcards.sam}.right |awk '{{print $4":"$5"-"$6}}'))   -A 5 -B 4 -O 40 -E 1 -s 3000 -t 12 >> {wildcards.sam}.paf
+#             minimap2 -c --eqx <(samtools faidx $fa "$col1:$col2-$col3") <(samtools faidx $fa $(cat {wildcards.sam}.right |awk '{{print $4":"$5"-"$6}}'))   -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 >> {wildcards.sam}.paf
 #         done <{wildcards.sam}.left
 #         python {script_dir}/nonref_SD/scripts/paf2bed.py  --paf  {wildcards.sam}.paf  --o {wildcards.sam}.all1.end.statistics
 #         '''

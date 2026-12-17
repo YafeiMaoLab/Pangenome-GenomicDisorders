@@ -17,6 +17,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pysam
+from legacy.tr_motif import keep_trf_hit, TRF_ARGS
 
 from build_ins_node_catalog import load_records
 from integrate import canonical
@@ -79,7 +80,7 @@ def process_region(task, args, fastas, anchor_indexes):
     marker = raw_file.with_suffix('.signature.json')
     identity = dict(sequence_sha256=hashlib.sha256(sequence.encode()).hexdigest(),
                     trf=str(Path(args.trf).resolve()), trf_mtime=Path(args.trf).stat().st_mtime_ns,
-                    parameters=['2','7','7','80','10','50','500','-h','-l','20','-ngs'])
+                    parameters=TRF_ARGS)
     stdout = cached_trf(sequence, args, raw_file, marker, identity)
     found = set()
     for line in stdout.splitlines():
@@ -89,7 +90,7 @@ def process_region(task, args, fastas, anchor_indexes):
         lo, hi = start+int(fields[0])-1, start+int(fields[1])
         if not start <= lo < hi <= end:
             raise ValueError('TRF coordinates outside extracted sequence')
-        if int(fields[2]) <= 1:
+        if not keep_trf_hit(fields):
             continue
         motif = canonical(fields[13])
         found.add(motif)
@@ -104,7 +105,7 @@ def process_region(task, args, fastas, anchor_indexes):
         segments = sorted({(node,hit[1],hit[2],hit[3],hit[4])
                            for node, occurrences in overlapping.items()
                            for hit in occurrences if hit[2] < hi and hit[3] > lo})
-        selected = dict(source_index.boundary_items(lo, hi, 200))
+        selected = {}
         for node in node_ids:
             if node in source_index:
                 selected[node] = source_index[node]

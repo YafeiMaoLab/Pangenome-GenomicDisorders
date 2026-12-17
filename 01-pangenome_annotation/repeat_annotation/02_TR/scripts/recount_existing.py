@@ -3,7 +3,7 @@ import argparse,csv,json,sys,subprocess,time,re,hashlib
 from pathlib import Path
 from collections import OrderedDict,Counter
 from concurrent.futures import ThreadPoolExecutor,as_completed
-from tr_window_limit import legacy_guard,mapping_audit
+from tr_window_limit import MAX_WINDOW_BP,legacy_guard,mapping_audit
 csv.field_size_limit(sys.maxsize)
 FIELDS=['1','2','3','5','7','12','13','record_id','locus_id','original_motif']
 RESULT=['record_id','locus_id','sample','original_motif','unified_motif','CN','forward_CN','reverse_CN','status','sample_contig','sample_start','sample_end','called_motifs','similarity']
@@ -81,7 +81,7 @@ def main():
                     exclusions=json.loads(Path(str(audit_output)+'.window_exclusions.json').read_text())
                 else:exclusions={}
                 if not exclusions:
-                    temporary=Path(str(donefile)+'.tmp');temporary.write_text(json.dumps({'signature':signature,'counts':previous['counts'],'window_limit_bp':100000,'reused_after_mapping_audit':True}));temporary.replace(donefile)
+                    temporary=Path(str(donefile)+'.tmp');temporary.write_text(json.dumps({'signature':signature,'counts':previous['counts'],'window_limit_bp':MAX_WINDOW_BP,'reused_after_mapping_audit':True}));temporary.replace(donefile)
                     log('sample_reused_after_window_audit',sample=sample)
                     return sample,previous['counts']
         inputs=[];endrows=[];meta=[];exclusions={}
@@ -109,7 +109,7 @@ def main():
                 prefix=[r['record_id'],r['locus_id'],sample,r['original_motif'],r['5']]
                 if str(i) in exclusions:
                     window=exclusions[str(i)]
-                    w.writerow(prefix+['NA','','','window_exceeds_10kb',window['contig'],window['start'],window['end'],'','']);states['window_exceeds_10kb']+=1;continue
+                    w.writerow(prefix+['NA','','','window_exceeds_limit',window['contig'],window['start'],window['end'],'','']);states['window_exceeds_limit']+=1;continue
                 if i not in indexed:
                     w.writerow(prefix+['NA','','','unmapped_existing_nodes','','','','','']);states['unmapped_existing_nodes']+=1;continue
                 z,m=indexed[i]

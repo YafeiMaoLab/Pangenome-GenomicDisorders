@@ -13,4 +13,5 @@ inputs:
   assembly_fasta_dir: examples/data/fasta
   reference_repeatmasker: examples/data/annotations/REF.repeatmasker.out.bed.gz
   reference_trf: examples/data/annotations/CHM13.trf.ALL.bed.gz
+  sd_kmer_db: /home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/seg_homo/DB/inter_seg_kmer.pkl
   # mask: /path/to/mask.bed

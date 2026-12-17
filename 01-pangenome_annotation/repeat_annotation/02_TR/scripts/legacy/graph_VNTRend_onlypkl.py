@@ -278,151 +278,45 @@ def makefasta(input_file,allseq):
 	with open(input_file, 'w') as f:
 		f.write('>sequence\n')  # 描述行
 		f.write(allseq+ '\n')
-	trf_command = f'trf {input_file}  2 7 7 80 10 50 500 -h -l 20 -ngs'
-	result = subprocess.run(['bash', '-c', trf_command], check=True, text=True, capture_output=True)
+	from tr_motif import TRF_ARGS
+	result = subprocess.run(['trf', input_file, *TRF_ARGS], check=True, text=True, capture_output=True)
 	result=result.stdout.split('\n')
 	result=[item for item in result[1:] if item]
 	return result
 
-def findt2tloc(seq, T2T, T2Trev, t2ts):
-    res1 = edlib.align(seq, T2T, mode='HW', task="path")
-    l1="FALSE"
-    for loc in res1['locations']:
-        if (loc[1] - loc[0] + 1)/len(seq)>=0.95:
-            l1="TRUE"
-            t2tsn1 = t2ts + loc[0]
-            t2ten1 = t2ts + loc[1]+1         
-    res2 = edlib.align(seq, T2Trev, mode='HW', task="path")
-    l2="FALSE"
-    for loc in res2['locations']:
-        if (loc[1] - loc[0] + 1)/len(seq)>=0.95:
-            l2="TRUE"
-            t2tsn2 = t2ts + (len(T2Trev)-loc[1])-1
-            t2ten2 = t2ts + (len(T2Trev)-loc[0])
-            break
-    if l1=="TRUE" and l2=="TRUE":
-        if res1['editDistance']>res2['editDistance']:
-            return t2tsn2, t2ten2
-        else:
-            return t2tsn1, t2ten1
-    if l1=="TRUE" and l2=="FALSE":
-        return t2tsn1, t2ten1
-    if l1=="FALSE" and l2=="TRUE":
-        return t2tsn2, t2ten2
-    if l1=="FALSE" and l2=="FALSE":
-        return None
-    
-    
+from pathlib import Path
+from bisect import bisect_left, bisect_right
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from anchor_union_region import node_regions, SharedIndex
 
-
-
-
-
-
-
-split_lists = split_list(Wfile_list, 100)
-# split_lists=[['/home/jmhan/project/HPRC_v2/run_decom/run/01_preproc//Wpath/CHM13/CHM13_0_chr1.W']]
-allCON = defaultdict(dict) 
-
-for sams in range(len(split_lists)): # for samlis in split_lists:
-	samlisid=sams
-	allPA=[]
-	graphvntr=[]
-	samlis=split_lists[sams]
-	Wfile_list=samlis
-	aldicmulti = defaultdict(list)
-	with concurrent.futures.ProcessPoolExecutor(max_workers=int(os.environ.get("PANVNTR_REF_THREADS", "20"))) as executor:
-		futures = {executor.submit(process_file2, file): file for file in Wfile_list}
-		for future in concurrent.futures.as_completed(futures):
-			result = future.result()
-			for key, value in result.items():
-				aldicmulti[key] = value  # 合并结果到主字典
-	chrpathsam=aldicmulti.keys()
-	aldicmultipath=defaultdict(list)
-	with concurrent.futures.ProcessPoolExecutor(max_workers=int(os.environ.get("PANVNTR_REF_THREADS", "20"))) as executor:
-		futures = {executor.submit(process_file3, file): file for file in Wfile_list}
-		for future in concurrent.futures.as_completed(futures):
-			result = future.result()
-			for key, value in result.items():
-				aldicmultipath[key] = value  # 合并结果到主字典
-	interdict={} ###存放每个样本与T2Tnode有交集的node以及对应的pos
-	for target_value in set(chrpathsam):
-		print(target_value)
-		interset=allnodeset & set(aldicmulti[target_value]) ### target_value="HG01243_1_JAHEOY010000244.1_3031_869230"
-		new_dict = {key: node_to_start_dict.get(key) for key in interset}
-		interdict[target_value]=new_dict
-	# trfpath="/share/home/zhanglab/user/maoyafei/project/ENDVNTR/STRVNTR130/chrY.STR_VNTR.out"
-	# with open(trfpath, 'r') as f:
-	# 	lines = f.readlines()
-	trfpos = pd.read_csv(trfpath,sep="\t",header=None)
-	trfpos.columns=['CHR','S','E','CN','MOTIF']
-	id_suffix = (trfpos.groupby(['CHR', 'S', 'E']).cumcount() + 1).astype(str)
-	trfpos['inde'] = trfpos['CHR'] + "_" + trfpos['S'].astype(str) + "_" + trfpos['E'].astype(str)+"@"+ id_suffix
-	motifdic=trfpos.set_index('inde')['MOTIF'].str.split(",").to_dict()
-	# motifdic={}
-	# for line in lines:
-	# 	split_line = line.strip().split("\t")
-	# 	CHR=split_line[0]
-	# 	start=int(split_line[1])
-	# 	end=int(split_line[2])
-	# 	name=CHR+"_"+str(start)+"_"+str(end)
-	# 	motifdic[name]=split_line[4].split(",")
-	canpos = defaultdict(list)
-	allcorresnode=[]
-	for target_value in chrpathsam:
-		print(target_value)
-		values = np.fromiter(interdict[target_value].values(), dtype=int)
-		sorted_values=np.sort(values)
-		for index,row in trfpos.iterrows():
-			allduc={}
-			# split_line = line.strip().split("\t")
-			CHR=row['CHR']
-			start=int(row['S'])
-			end=int(row['E'])
-			name=row['inde'] ##CHR+"_"+str(start)+"_"+str(end)+"@"+
-			startsam=np.searchsorted(sorted_values, start)
-			if startsam==0 or startsam==len(sorted_values): ##所以相当于是忽略了边界因素？还没想清楚
-				continue
-			endsam=np.searchsorted(sorted_values, end)
-			if endsam==0 or endsam==len(sorted_values):
-				continue
-			spos=sorted_values[startsam-1]
-			epos=sorted_values[endsam]
-			if epos-spos>1000000:
-				continue
-			allduc[target_value]=[pos_to_start_dict[spos],pos_to_start_dict[epos]]
-			canpos[name].append(allduc)
-			allcorresnode.extend([pos_to_start_dict[spos],pos_to_start_dict[epos]])
-	sampathpos={} ###生成所有样本在与VNTR相关区域的样本坐标
-	for subsam in aldicmultipath.keys():
-		symbols = re.findall(r'[<>]',aldicmultipath[subsam])
-		numbers = re.findall(r'\d+', aldicmultipath[subsam])
-		with env.begin() as txn:
-			end = pd.DataFrame({'fa': [msgpack.unpackb(txn.get(key.encode('utf-8'))) for key in numbers] }, index=numbers)
-		#end = pd.DataFrame({'fa': list(map(fasta_dict.get, numbers))}, index=numbers)
-		end['fa'] = end['fa'].fillna('NA')
-		end['ori']=symbols
-		end['base_count'] = end['fa'].apply(lambda x: len(x))
-		end['pos']=end['base_count'].cumsum()
-		end['pos_s']=end['pos']-end['base_count']
-		filtend=end[end.index.isin(allcorresnode)]
-		sampathpos[subsam]=filtend.iloc[:, [4, 3]].apply(tuple, axis=1).to_dict()
-	alvntrsampos={} ###生成所有样本在与VNTR相关区域的真正坐标
-	for vntrid in canpos.keys():
-		alvntrsampossub={}
-		result_dict = {}
-		samall=canpos[vntrid]
-		for single_dict in samall:
-			result_dict.update(single_dict)
-		for sam,wichnode in result_dict.items():
-			sampos1=sampathpos[sam][wichnode[0]][0]
-			sampos2=sampathpos[sam][wichnode[1]][1]
-			min_val = min(sampathpos[sam][wichnode[0]][0], sampathpos[sam][wichnode[0]][1],
-              sampathpos[sam][wichnode[1]][0], sampathpos[sam][wichnode[1]][1])
-			max_val = max(sampathpos[sam][wichnode[0]][0], sampathpos[sam][wichnode[0]][1],
-			              sampathpos[sam][wichnode[1]][0], sampathpos[sam][wichnode[1]][1])
-			alvntrsampossub[sam]=[min_val,max_val]
-		alvntrsampos[vntrid]=alvntrsampossub
-	with open(str(samlisid)+"pos.pkl", "wb") as f:
-		pickle.dump(alvntrsampos, f)
-	
+trfpos = pd.read_csv(trfpath, sep="\t", header=None, names=['CHR','S','E','CN','MOTIF'])
+suffix = (trfpos.groupby(['CHR','S','E']).cumcount()+1).astype(str)
+trfpos['uid'] = trfpos.CHR+'_'+trfpos.S.astype(str)+'_'+trfpos.E.astype(str)+'@'+suffix
+reference = {node:(int(a)-1,int(b),strand)
+             for _,a,b,node,strand in T2Tpos.itertuples(index=False,name=None)}
+for shard, files in enumerate(split_list(Wfile_list, 100)):
+    if not files:
+        continue
+    mapped = defaultdict(dict)
+    with concurrent.futures.ProcessPoolExecutor(max_workers=int(os.environ.get("PANVNTR_REF_THREADS","20"))) as executor:
+        for paths in executor.map(process_file3, files):
+            for path, sequence in paths.items():
+                records = []
+                offset = 0
+                with env.begin() as txn:
+                    for strand,node in re.findall(r'([<>])(\d+)',sequence):
+                        length = len(msgpack.unpackb(txn.get(node.encode())))
+                        if node in reference:
+                            a,b,orientation = reference[node]
+                            records.append((node,a,b,path,offset,offset+length,strand==orientation))
+                        offset += length
+                if not records:
+                    continue
+                index = SharedIndex(records)
+                for locus in trfpos.itertuples(index=False):
+                    a,b = locus.S-1,locus.E
+                    windows = node_regions(index.overlapping(a,b),a,b,details=True)
+                    if windows:
+                        mapped[locus.uid][path] = windows
+    with open(str(shard)+"pos.pkl","wb") as out:
+        pickle.dump(dict(mapped),out)

@@ -42,11 +42,13 @@ class Regions:
         return i>=0 and position<ends[i]
 
 
-def reference_mask(cohort):
-    if 'PANVNTR_REFERENCE_MASK' in os.environ:
+def reference_mask():
+    if os.environ.get('PANVNTR_REFERENCE_MASK'):
         return Path(os.environ['PANVNTR_REFERENCE_MASK']).resolve()
-    project='APG_v1' if cohort=='APG' else 'HPRC_v2'
-    return Path('/home/jmhan/project')/project/'run_decom/data/REF_data/chm13v2.0.refine.sat.bed'
+    # Historical dataset paths, disabled.
+    # project: APG_v1 or HPRC_v2
+    # return Path('/home/jmhan/project')/project/'run_decom/data/REF_data/chm13v2.0.refine.sat.bed'
+    return Path(os.devnull)
 
 
 @lru_cache(maxsize=1)
@@ -55,24 +57,26 @@ def configured_masks(path):
         return json.load(f)
 
 
-def sample_mask_paths(cohort,sample):
-    if "PANVNTR_SAMPLE_MASKS" in os.environ:
+def sample_mask_paths(sample):
+    if os.environ.get("PANVNTR_SAMPLE_MASKS"):
         path = Path(os.environ["PANVNTR_SAMPLE_MASKS"]).resolve()
-        acro, cen = configured_masks(path)[cohort][sample]
+        acro, cen = configured_masks(path)[sample]
         return path.parent / acro, path.parent / cen
-    root=Path('/data/3/users/jmhan/SD_bed_mapping_tools')
-    acro=root/'acrocentric_nodes_and_chrY_regions_20261113'/('APG' if cohort=='APG' else 'HPRC')/'results/samples'/sample/'A.acrocentric_nodes.bed'
-    sat=root/('sat_nodes_and_chrY_regions_20261110' if cohort=='APG' else 'HPRC_sat_nodes_and_chrY_regions_20261111')/'results/samples'/sample/'A.satellite_nodes.bed'
-    return acro,sat
+    # Historical dataset paths, disabled.
+    # root=Path('/data/3/users/jmhan/SD_bed_mapping_tools')
+    # acro=root/'acrocentric_nodes_and_chrY_regions_20261113'/'<APG or HPRC>'/'results/samples'/sample/'A.acrocentric_nodes.bed'
+    # sat=root/'<sat_nodes_and_chrY_regions_20261110 or HPRC_sat_nodes_and_chrY_regions_20261111>'/'results/samples'/sample/'A.satellite_nodes.bed'
+    # return acro,sat
+    return Path(os.devnull), Path(os.devnull)
 
 
 @lru_cache(maxsize=2)
-def sample_masks(cohort,sample):
-    return tuple(Regions(p) for p in sample_mask_paths(cohort,sample))
+def sample_masks(sample):
+    return tuple(Regions(p) for p in sample_mask_paths(sample))
 
 
-def sample_overlap(cohort,sample,chrom,start,end):
-    acro,sat=sample_masks(cohort,sample)
+def sample_overlap(sample,chrom,start,end):
+    acro,sat=sample_masks(sample)
     if acro.overlaps(chrom,start,end):
         return 'acrocentric'
     if sat.overlaps(chrom,start,end):

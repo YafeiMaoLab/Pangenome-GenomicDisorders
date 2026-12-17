@@ -1,0 +1,17 @@
+dataset: HPRC2_chr7_chr10_haplotypes20
+output_dir: results/hprc2_chr7_chr10_haplotypes20
+
+reference:
+  name: CHM13
+  haplotype: '0'
+
+inputs:
+  graph_gfa: examples/data/graph.gfa
+  vcf: examples/data/variants.vcf.gz
+  samples: examples/samples.tsv
+  chromosomes: examples/chromosomes.tsv
+  assembly_fasta_dir: examples/data/fasta
+  reference_repeatmasker: examples/data/annotations/REF.repeatmasker.out.bed.gz
+  reference_trf: examples/data/annotations/CHM13.trf.ALL.bed.gz
+  sd_kmer_db: /home/jmhan/project/HPRC_v2/run_decom/complex_decom/index_construction/scripts/seg_homo/DB/inter_seg_kmer.pkl
+  # mask: /path/to/mask.bed

@@ -245,7 +245,7 @@ def source_files(cfg):
     if cfg.get('input_mode') != 'raw':
         return input_files(cfg)
     return sorted({v for k,v in cfg['raw_inputs'].items()
-                   if v and k not in {'assembly_fasta_dir','reference_repeatmasker','reference_trf'}})
+                   if v and k not in {'assembly_fasta_dir','reference_repeatmasker','reference_trf','sd_kmer_db'}})
 
 
 def load_config(raw, base, package):
@@ -259,7 +259,7 @@ def load_config(raw, base, package):
     base=Path(base)
     inputs=raw.get('inputs',{})
     allowed={'graph_gfa','graph_gfab','vcf','samples','chromosomes','mask','regions_bed',
-             'assembly_fasta_dir','reference_repeatmasker','reference_trf'}
+             'assembly_fasta_dir','reference_repeatmasker','reference_trf','sd_kmer_db'}
     if set(inputs)-allowed:
         raise ValueError('Unknown raw inputs: '+', '.join(sorted(set(inputs)-allowed)))
     for key in ('graph_gfa','vcf','samples','chromosomes'):

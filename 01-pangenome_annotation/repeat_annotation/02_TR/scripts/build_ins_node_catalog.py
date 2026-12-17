@@ -10,6 +10,7 @@ import csv
 import json
 from collections import defaultdict
 from pathlib import Path
+from legacy.tr_motif import MOTIF, keep_tr, REVIEW_DISTANCE
 from statistics import median
 
 from ins_node_alignment import read_nodes
@@ -123,6 +124,7 @@ def main():
     records = load_records(args.records)
     if any(not r.get('source_start') or not r.get('source_end') for r in records):
         raise ValueError('Precise TR intervals are required. Run locate_ins_motifs.py on the original region records first.')
+    records = [r for r in records if keep_tr(r['canonical'], r['end'] - r['start'])]
     groups, audit = integrate(records)
     args.outdir.mkdir(parents=True, exist_ok=True)
     catalog, members, motifs, overlaps = [], [], [], []
@@ -143,7 +145,7 @@ def main():
                             source_anchor_nodes=seed.get('anchor_nodes',''),
                             sample_count=len(by_sample), record_count=len(group),
                             ins_ids=','.join(sorted({identity for row in group for identity in row.get('ins_ids','').split(',') if identity})),
-                            status='heterogeneous_review' if max(distances.values()) > 0.2 else 'ok'))
+                            status='heterogeneous_review' if max(distances.values()) > REVIEW_DISTANCE else 'ok'))
         for row in group:
             members.append(dict(locus_id=uid, record_id=row['record_id'], sample=row['sample'],
                                 bed=row['bed'], start=row['start'], end=row['end'], original_motif=row['motif']))

@@ -1,57 +1,79 @@
 """Node-supported initial regions; unrelated paths remain distinct."""
 from collections import defaultdict
+from bisect import bisect_left, bisect_right
 
-def merge_windows(windows):
-    groups=defaultdict(list)
-    for w in windows:groups[w[0]].append(w)
-    out=[]
-    for chrom,rows in groups.items():
-        current=None
-        for w in sorted(rows,key=lambda w:(w[1],w[2],str(w[3:]))):
-            if current and w[1]<=current[2]:
-                current=(chrom,current[1],max(current[2],w[2]),current[3],w[4])
-            else:
-                if current:out.append(current)
-                current=w
-        if current:out.append(current)
-    return out
+def select_call(hits):
+    """Use the maximum CN only within one mutually overlapping target.
 
-def node_regions(records,start,end,budget,max_gap=100000):
-    # records: node, source_start/end, target_contig,start/end, same_direction.
-    # Keep ALL internal support; outer support starts at the nearest available
-    # node on each side in the target, within the source-side search budget.
-    groups=defaultdict(list)
-    for r in set(records):groups[r[3],r[6]].append(r)
-    windows_by_direction=defaultdict(list)
-    for (chrom,forward),rows in groups.items():
-        inside=[r for r in rows if r[1]<end and r[2]>start]
-        left=[r for r in rows if start-budget<=r[2]<=start]
-        right=[r for r in rows if end<=r[1]<=end+budget]
-        chosen=inside[:]
-        if left:
-            distance=min(start-r[2] for r in left);chosen.extend(r for r in left if start-r[2]==distance)
-        if right:
-            distance=min(r[1]-end for r in right);chosen.extend(r for r in right if r[1]-end==distance)
-        # Without interior support, require both sides.
-        if not inside and not(left and right):continue
-        # Split distant occurrences. A repeated/inverted source order within a
-        # cluster is not silently collapsed into a spurious interval.
-        clusters=[];cluster_end=None
-        inside_set=set(inside);left_set=set(left);right_set=set(right)
-        for r in sorted(set(chosen),key=lambda r:(r[4],r[5],r[1],r[0])):
-            if cluster_end is None or r[4]-cluster_end>max_gap:
-                clusters.append([]);cluster_end=r[5]
-            else:cluster_end=max(cluster_end,r[5])
+    Entries are (contig, BED start, BED end, CN, payload). Disjoint hits
+    cannot resolve each other by copy number alone.
+    """
+    if not hits or len({h[0] for h in hits}) != 1:
+        return None
+    if max(h[1] for h in hits) >= min(h[2] for h in hits):
+        return None
+    return min(hits, key=lambda h: (-float(h[3]), h[1], h[2]))[4]
+
+
+# Distances and node labels follow source coordinates, even on reverse paths.
+ANCHOR_FIELDS = ('anchor_mode','source_left_node','source_right_node',
+                 'left_distance_bp','right_distance_bp')
+DIRECT = ('direct','.','.','.','.')
+
+
+class SharedIndex:
+    """Shared nodes intersecting the source TR on one path."""
+    def __init__(self, records):
+        self.groups = []
+        groups = defaultdict(list)
+        for r in records:
+            groups[r[3],r[6]].append(r)
+        for group in groups.values():
+            group.sort(key=lambda r:r[1])
+            # A unique source graph node has one non-overlapping interval.
+            self.groups.append((group,[r[1] for r in group],[r[2] for r in group]))
+
+    def overlapping(self, start, end):
+        for group, starts, ends in self.groups:
+            i = bisect_right(ends,start)
+            j = bisect_left(starts,end)
+            yield from group[i:j]
+
+
+def node_regions(records, start, end, *, max_gap=100000, details=False):
+    """Project only bases shared inside the half-open source TR interval."""
+    groups = defaultdict(list)
+    for r in set(records):
+        if r[1] < end and r[2] > start:
+            groups[r[3], r[6]].append(r)
+    windows = set()
+    for (chrom, forward), records in groups.items():
+        clusters = []
+        for r in sorted(records, key=lambda a: (a[4], a[5], a[1], a[0])):
+            if clusters:
+                prev = clusters[-1][-1]
+                ordered = r[1] > prev[1] if forward else r[1] < prev[1]
+            if not clusters or not ordered or r[4] - prev[5] > max_gap:
+                clusters.append([])
             clusters[-1].append(r)
-        for cluster in clusters:
-            ci=[r for r in cluster if r in inside_set]
-            if not ci and not(any(r in left_set for r in cluster) and any(r in right_set for r in cluster)):continue
-            ordered=sorted(cluster,key=lambda r:(r[4],r[5],r[1]))
-            src=[r[1] for r in ordered]
-            if any((b<a if forward else b>a) for a,b in zip(src,src[1:])):continue
-            lo=min(r[4] for r in cluster);hi=max(r[5] for r in cluster)
-            windows_by_direction[forward].append((chrom,lo,hi,ordered[0][0],ordered[-1][0]))
-    return [w for rows in windows_by_direction.values() for w in merge_windows(rows)]
+        for group in clusters:
+            spans = []
+            for node, a, b, _, lo, hi, _ in group:
+                cut_l, cut_r = max(0, start-a), max(0, b-end)
+                if not forward:
+                    cut_l, cut_r = cut_r, cut_l
+                if lo + cut_l < hi - cut_r:
+                    spans.append((lo + cut_l, hi - cut_r, node))
+            if not spans:
+                continue
+            lo = min(x for x, _, _ in spans)
+            hi = max(y for _, y, _ in spans)
+            ln, rn = spans[0][2], spans[-1][2]
+            left, right = (ln, rn) if forward else (rn, ln)
+            extra = (("internal", left, right, ".", "."),) if details else ()
+            windows.add((chrom, lo, hi, ln, rn, lo, hi) + extra)
+    return sorted(windows)
+
 
 def ins_region(locus,source,paths):
     records=[];audit=[]
@@ -64,7 +86,6 @@ def ins_region(locus,source,paths):
             for b in target.get(node,()):
                 if a[3]-a[2]!=b[3]-b[2]:raise ValueError('Shared node length differs')
                 records.append((node,a[2],a[3],b[1],b[2],b[3],a[4]==b[4]))
-    windows=node_regions(records,locus['start'],locus['end'],locus['budget'])
-    for w in windows:audit.append(dict(locus_id=locus['id'],status='node_union_candidate',window=w,internal_shared_bp=0))
-    if len(windows)==1:return windows[0],'anchored',audit
-    return None,'ambiguous_paths' if windows else 'no_paired_anchors',audit
+    windows=node_regions(records,locus['start'],locus['end'],details=True)
+    for w in windows:audit.append(dict(locus_id=locus['id'],status='node_union_candidate',window=w[:7],anchors=dict(zip(ANCHOR_FIELDS,w[7])),core_start=w[5],core_end=w[6]))
+    return windows, 'anchored' if windows else 'no_internal_anchor', audit

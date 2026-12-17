@@ -1,5 +1,5 @@
 shared_output_dir: ../../test/results/hprc2_chr7_chr10_haplotypes20
-output_dir: ../../test/results/02_TE
+output_dir: ../../test/results/01_TE
 
 # mask: /path/to/reference_mask.bed  # Omit to inherit the preprocessing mask.
 

@@ -2,11 +2,11 @@
 import sys
 from pathlib import Path
 
+PAR, MEM, MODEL = config["parallel"], config["memory"], config["model"]
 ROOT = Path(config["pipeline_source"])
 C = config["candidates"]
 PYTHON = config.get("python", sys.executable)
 OUT = C["output"]
-COHORT = C["cohort"]
 CHROMS = C["chromosomes"]
 if not CHROMS or "chrY" in CHROMS:
     raise ValueError("Provide chromosomes with chrY excluded")
@@ -27,11 +27,14 @@ rule other_catalog:
     output:
         catalog=OUT + "/Other/{chrom}/catalog.tsv"
     params:
+        model=MODEL,
         directory=lambda w: OUT + "/Other/" + w.chrom
-    threads: 4
+    threads: PAR["motif_threads"]
+    resources: tr_chrom=1, mem_mb=MEM["chrom_mb"]
     shell:
+        "export PANVNTR_MOTIF={params.model:q}; "
         "{PYTHON:q} {input.script:q} --input {input.records:q} --annotation {input.annotation:q} "
-        "--chrom {wildcards.chrom:q} --cohort {COHORT:q} --outdir {params.directory:q} --workers {threads}"
+        "--chrom {wildcards.chrom:q} --outdir {params.directory:q} --workers {threads}"
 
 rule other_reference_cn:
     input:
@@ -41,7 +44,10 @@ rule other_reference_cn:
         script=str(ROOT / "recount_other_reference.py")
     output:
         OUT + "/Other/{chrom}/reference.tsv"
+    resources: tr_chrom=1, mem_mb=MEM["chrom_mb"]
+    params: model=MODEL
     shell:
+        "export PANVNTR_MOTIF={params.model:q}; "
         "{PYTHON:q} {input.script:q} --catalog {input.catalog:q} --fasta {input.fasta:q} --legacy {LEGACY:q} --output {output:q}"
 
 rule ins_localize:
@@ -52,9 +58,12 @@ rule ins_localize:
     output:
         OUT + "/INS/{chrom}/localized/localized_records.tsv"
     params:
+        model=MODEL,
         directory=lambda w: OUT + "/INS/" + w.chrom + "/localized"
-    threads: 4
+    threads: PAR["motif_threads"]
+    resources: tr_chrom=1, mem_mb=MEM["chrom_mb"]
     shell:
+        "export PANVNTR_MOTIF={params.model:q}; "
         "{PYTHON:q} {input.script:q} --records {input.records:q} --samples {input.samples:q} "
         "--outdir {params.directory:q} --workers {threads} --trf {TRF:q}"
 
@@ -67,9 +76,10 @@ rule ins_filter:
         script=str(ROOT / "filter_ins_regions.py")
     output:
         OUT + "/INS/{chrom}/retained.tsv"
+    resources: tr_chrom=1, mem_mb=MEM["chrom_mb"]
     shell:
         "PANVNTR_REFERENCE_MASK={input.reference:q} PANVNTR_SAMPLE_MASKS={input.masks:q} "
-        "{PYTHON:q} {input.script:q} --cohort {COHORT:q} --input {input.records:q} "
+        "{PYTHON:q} {input.script:q} --input {input.records:q} "
         "--prepared {input.provenance:q} --output {output:q}"
 
 rule ins_catalog:
@@ -79,8 +89,11 @@ rule ins_catalog:
     output:
         directory(OUT + "/INS/{chrom}/catalog")
     params:
-        prefix=lambda w: f"INS::{COHORT}::{w.chrom}"
+        model=MODEL,
+        prefix=lambda w: f"INS::{w.chrom}"
+    resources: tr_chrom=1, mem_mb=MEM["chrom_mb"]
     shell:
+        "export PANVNTR_MOTIF={params.model:q}; "
         "{PYTHON:q} {input.script:q} --records {input.records:q} --outdir {output:q} --id-prefix {params.prefix:q}"
 
 rule ins_targets:
@@ -92,6 +105,7 @@ rule ins_targets:
         script=str(ROOT / "prepare_ins_targets.py")
     output:
         directory(OUT + "/INS/{chrom}/targets")
+    resources: tr_chrom=1, mem_mb=MEM["chrom_mb"]
     shell:
         "{PYTHON:q} {input.script:q} --catalog {input.catalog:q}/catalog.tsv --samples {input.samples:q} "
         "--pair-root {input.pairs:q} --bed-root {input.beds:q} --output {output:q}/all.tsv --partition-dir {output:q}/samples"

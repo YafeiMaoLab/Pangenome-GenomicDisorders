@@ -174,7 +174,12 @@ import warnings
 warnings.filterwarnings('ignore')
 
 
+class ExpandedWindowLimit(Exception):
+    pass
+
+
 def generate_motif_pos(iterid,trans,molis):
+    from tr_motif import MOTIF
     motiflen=len(row['5'])
     st=stal-iterid*motiflen-20
     en=enal+iterid*motiflen+20
@@ -184,6 +189,10 @@ def generate_motif_pos(iterid,trans,molis):
         st=1
     if en>maxlength:
         en=maxlength
+    if en - st + 1 > MOTIF["max_tr_bp"]:
+        raise ExpandedWindowLimit(dict(start=int(st), end=int(en),
+            window_bp=int(en-st+1), limit_bp=MOTIF["max_tr_bp"],
+            round=(iterid+1)//2, direction=trans))
     T2TSeq = fa.fetch(region=row['chr']+":"+str(st)+"-"+str(en))
     ref=T2TSeq.upper()
     if trans==2: ##chan2
@@ -191,9 +200,13 @@ def generate_motif_pos(iterid,trans,molis):
     storelistn=[]
     motif=cnmotif
     resdict,interval, motiflist, alllenlist = defaultdict(list),(0, len(ref)), [motif], []
-    expand_motif(resdict,motif, ref, interval,0.2,alllenlist,molis)
+    expand_motif(resdict,motif, ref, interval,MOTIF["max_edit_ratio"],alllenlist,molis)
     if alllenlist!=[]:
-        cn=cal_cn1(alllenlist,len(motif),0.3)
+        lo, hi = row.get('core', (a, b))
+        core = (lo-st+1, hi-st+1) if trans == 1 else (en-hi, en-lo)
+        cn=cal_cn1(alllenlist,len(motif),MOTIF["gap_tolerance"],core)
+        if cn is None:
+            return [],st,en-st
         cn=list(cn)
         motiflist=[]
         for mo in cn[3]:
@@ -233,46 +246,38 @@ for index,row in examin.iterrows():
     if stal==0:
         stal=1
     enal=b
-    ####确定初始motif和对应的拷贝数
-    T2TSeq = fa.fetch(region=row['chr']+":"+str(stal)+"-"+str(enal))
-    T2TSeq=T2TSeq.upper()
     ini1=0       
     cnn1="a"   
     for cnmotif in [row['5']]: ###相当于找到最concensus的motif序列然后进行注释
         # print(cnmotif)
-        initcn=0  
-        outmax="a"
-        nextcn=initcn+1
-        initid=1
-        lastcn=0
-        conti=0
-        iternum=0
-        while nextcn>=initcn & conti<3:
-            iternum=iternum+1
-            if iternum>10:
-                break
-            [storelist,st,lena]=generate_motif_pos(initid,1,[row['5']]) ##chan3
+        initid = 1
+        lastcn = 0
+        cncopy = None
+        stale = 0
+        iternum = 0
+        while True:
+            iternum += 1
+            storelist, st, lena = generate_motif_pos(initid,1,[row['5']])
+            initid += 2
             if len(storelist)==0:
-                initid=initid+2
-                continue
-            out1=process_vamos(storelist)
-            out1.append(lena)
-            out1.append(st)
-            # print(out1)
-            nextcn=out1[0][0]
-            initid=initid+2
-            if nextcn==lastcn  or nextcn<lastcn:
-                conti=conti+1
-            if nextcn>lastcn:
-                cncopy=out1
-            if conti>=3:
-                outmax=cncopy
-                outcn=outmax[0][0]
-                if outcn>ini1:
-                    ini1=lastcn
-                    cnn1=outmax
+                if cncopy is None:
+                    if iternum >= 10:
+                        break
+                    continue
+            else:
+                candidate = process_vamos(storelist)
+                lastcn = candidate[0][0]
+                if cncopy is None or lastcn > cncopy[0][0]:
+                    # Keep this round's coordinate transform with the winning hit.
+                    cncopy = candidate + [lena, st]
+                    stale = 0
+                    continue
+            stale += 1
+            if stale == 3:
+                if cncopy[0][0] > ini1:
+                    ini1 = cncopy[0][0]
+                    cnn1 = cncopy
                 break
-            lastcn=nextcn
     # print(ini1)
     ini2=0  
     cnn2="a"        
@@ -280,38 +285,34 @@ for index,row in examin.iterrows():
         if ini1>10:
             break
         # print(cnmotif)
-        initcn=0  
-        outmax="a"
-        nextcn=initcn+1
-        initid=1
-        lastcn=0
-        conti=0
-        iternum=0
-        while nextcn>=initcn & conti<3:
-            iternum=iternum+1
-            if iternum>10:
-                break
-            [storelist,st,lena]=generate_motif_pos(initid,2,[row['5']]) ##chan3
+        initid = 1
+        lastcn = 0
+        cncopy = None
+        stale = 0
+        iternum = 0
+        while True:
+            iternum += 1
+            storelist, st, lena = generate_motif_pos(initid,2,[row['5']])
+            initid += 2
             if len(storelist)==0:
-                initid=initid+2
-                continue
-            out1=process_vamos(storelist)
-            out1.append(lena)
-            out1.append(st)
-            nextcn=out1[0][0]
-            initid=initid+2
-            if nextcn==lastcn  or nextcn<lastcn:
-                conti=conti+1
-            if nextcn>lastcn:
-                cncopy=out1
-            if conti>=3:
-                outmax=cncopy
-                outcn=outmax[0][0]
-                if outcn>ini2:
-                    ini2=lastcn
-                    cnn2=outmax
+                if cncopy is None:
+                    if iternum >= 10:
+                        break
+                    continue
+            else:
+                candidate = process_vamos(storelist)
+                lastcn = candidate[0][0]
+                if cncopy is None or lastcn > cncopy[0][0]:
+                    # Keep this round's coordinate transform with the winning hit.
+                    cncopy = candidate + [lena, st]
+                    stale = 0
+                    continue
+            stale += 1
+            if stale == 3:
+                if cncopy[0][0] > ini2:
+                    ini2 = cncopy[0][0]
+                    cnn2 = cncopy
                 break
-            lastcn=nextcn
     if ini2>ini1:
         outmax=cnn2
         trans=2

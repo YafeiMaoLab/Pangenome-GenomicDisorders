@@ -34,3 +34,6 @@ dependencies:
   - r-dbscan
   - bioconductor-genomicranges
   - bioconductor-iranges
+  - pip
+  - pip:
+      - kmerhash

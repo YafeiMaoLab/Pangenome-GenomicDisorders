@@ -1,3 +1,4 @@
+sd_aligner = workflow.basedir + "/../scripts/refine_alignment.py"
 graph_anchor=config["graph_anchor"]
 import os, re
 ### ref:/home/jmhan/project/APG/github_final/PanSD/output/reference/filt/split/END/REF.end
@@ -19,9 +20,6 @@ candi_dir=config['candi_dir'] ###之前complex region decomposition对应的结�
 base_dir=config['base_dir']
 script_dir=config['script_dir']
 data_dir=config['data_dir']
-regpara=config['reg']
-cen_mask=config['cen']
-acro_mask=config['acro']
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
 VCF=config["vcf"]
@@ -50,9 +48,7 @@ if config.get("chromosomes"):
 
 
 
-T2Tsate=config["satellite_bed"]
 rm=base_dir+"/01_intersim/RM.bed"
-RMsoft=config["repeatmasker_dir"]
 
 
 ALLSAM=name ###including reference
@@ -160,7 +156,8 @@ rule gene_Sat: ##yes
 rule spli_chrom:
     input:
         sd=f"{base_dir}02_refSD/ref_cor/filt/split/END/REF.end",
-        can=f"{base_dir}01_intersim/candidate.merge"
+        can=f"{base_dir}01_intersim/candidate.merge",
+        mask=config["mask"],
     output:
         expand("{base_dir}02_refSD/sam_cor/1_SD_CANPATH/split/SD.single.{chr}.bed",base_dir=base_dir, chr=allchrom),
         expand("{base_dir}02_refSD/sam_cor/1_SD_CANPATH/split/can.mer.{chr}.bed",base_dir=base_dir, chr=allchrom)
@@ -168,12 +165,12 @@ rule spli_chrom:
         '''
         mkdir -p {base_dir}02_refSD/sam_cor/1_SD_CANPATH/split
         cd {base_dir}02_refSD/sam_cor/1_SD_CANPATH/split
-        bedtools coverage -a {input.sd}  -b {acro_mask}  |awk '$16==0'  |cut -f 1-12 |awk 'OFS="\\t"{{print $4,$5,$6,$1,$2,$3,$7,$8,$9,$10,$11,$12}}' >tem
-        bedtools coverage -a tem -b {acro_mask}   |awk '$16==0' |cut -f 1-12 |awk 'OFS="\\t"{{print $4,$5,$6,$1,$2,$3,$7,$8,$9,$10,$11,$12}}' >SD.delacro
+        bedtools coverage -a {input.sd}  -b {input.mask:q}  |awk '$16==0'  |cut -f 1-12 |awk 'OFS="\\t"{{print $4,$5,$6,$1,$2,$3,$7,$8,$9,$10,$11,$12}}' >tem
+        bedtools coverage -a tem -b {input.mask:q}   |awk '$16==0' |cut -f 1-12 |awk 'OFS="\\t"{{print $4,$5,$6,$1,$2,$3,$7,$8,$9,$10,$11,$12}}' >SD.delacro
         cat SD.delacro |awk 'OFS="\\t"{{print $1":"$2"-"$3"\\t"$4":"$5"-"$6}}'  >sd.edge
         cat SD.delacro |awk 'OFS="\\t"{{print $1,$2,$3"\\n"$4,$5,$6}}' |less -S |sort |uniq |bedtools sort >SD_sing
         cat {input.can} |sort |uniq  |bedtools sort >CAN
-        bedtools subtract -a CAN -b {acro_mask}  >CAN.delacro
+        bedtools subtract -a CAN -b {input.mask:q}  >CAN.delacro
         for subchr in {allchrom}; do
         cat SD_sing | awk -v chr=${{subchr}} '$1 ~ (chr "$")'  > SD.single.${{subchr}}.bed
         cat CAN.delacro | awk -v chr=${{subchr}} '$1 ~ (chr "$")'  > can.mer.${{subchr}}.bed
@@ -410,7 +407,7 @@ rule process_line1_samSD: ##yes
       [ -f all.paf ] && rm all.paf
       while IFS=$'\t' read -r col1 col2 col3 col4 col5 col6 col7 col8 col9 col10
       do
-      minimap2 -c --eqx <(samtools faidx  $fa "$col3":"$col5"-"$col6") <(samtools faidx  $fa "$col7":"$col9"-"$col10" ) -A 5 -B 4 -O 40 -E 1 -s 3000 -t {threads} >>all.paf
+      python {sd_aligner:q} minimap2 <(samtools faidx  $fa "$col3":"$col5"-"$col6") <(samtools faidx  $fa "$col7":"$col9"-"$col10" ) -c --eqx -A 5 -B 4 -O 40 -E 1 -s 1000 -t {threads} >>all.paf
       done < ../AL_sim_delnosam.txt
       
       python {script_dir}/ref_SD/sam_sd/scripts/paf2bed.py  --paf  all.paf  --o  all.end.statistics
@@ -540,7 +537,7 @@ rule process_line1_samSD_sim2: ##yes
 #       [ -f all.paf ] && rm all.paf
 #       while IFS=$'\\t' read -r col1 col2 col3 col4 col5 col6
 #       do
-#       minimap2 -c --eqx <(samtools faidx  $fa "$col1":"$col2"-"$col3") <(samtools faidx  $fa "$col4":"$col5"-"$col6" ) -A 5 -B 4 -O 40 -E 1 -s 3000 -t 12 >>all.paf
+#       minimap2 -c --eqx <(samtools faidx  $fa "$col1":"$col2"-"$col3") <(samtools faidx  $fa "$col4":"$col5"-"$col6" ) -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 >>all.paf
 #       done < ../pairidall
 #       python {script}paf2bed.py  --paf  all.paf  --o  all.end.statistics
 #       less -S all.end.statistics  |awk '$10>=0.9 && $11>=1000 && $12>=0.5' >all.end.statistics.filt
@@ -639,7 +636,7 @@ rule process_line1_samSD_sim2: ##yes
 #           samtools faidx $fa "$chr:$start-$end" >> allSDsample.fa
 #       done < ../allt2tsdcoorend_true.tsv
 #       samtools faidx $fa $(cat candidat.sub2|awk '{{print $1":"$2"-"$3}}' |tr "\\n" "\\t" )  >candidat.sub2.fa
-#       minimap2 -c --eqx candidat.sub2.fa allSDsample.fa -A 5 -B 4 -O 40 -E 1 -s 3000 -t 12 > t2tsdsec2.paf
+#       minimap2 -c --eqx candidat.sub2.fa allSDsample.fa -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 > t2tsdsec2.paf
 #       python {script}paf2bed.py  --paf  t2tsdsec2.paf  --o  all.end.statistics
 #       less -S all.end.statistics  |awk '$10>=0.9 && $11>=1000 && $12>=0.5' >all.end.statistics.filt
 #     less -S all.end.statistics.filt |tail -n +2 |awk 'OFS="\\t"{{print $1,$2,$3"\\n"$4,$5,$6}}' >rminref
@@ -701,7 +698,7 @@ rule process_line2_samSD: ##yes
       # done < T2TSD.in
       bedtools getfasta -fi "$fa" -bed T2TSD.in -fo allSDsample.fa
       samtools faidx $fa $(cat candidat.sub|bedtools sort |bedtools merge|awk '{{print $1":"$2"-"$3}}' |tr "\\n" "\\t" )  >candidat.sub.fa
-      minimap2 -c --eqx candidat.sub.fa allSDsample.fa -A 5 -B 4 -O 40 -E 1 -s 3000 -t {threads} > t2tsdsec2.paf
+      python {sd_aligner:q} minimap2 candidat.sub.fa allSDsample.fa -c --eqx -A 5 -B 4 -O 40 -E 1 -s 1000 -t {threads} > t2tsdsec2.paf
       python {script_dir}/ref_SD/sam_sd/scripts/paf2bed.py  --paf  t2tsdsec2.paf  --o  all.end.statistics
       cat all.end.statistics  |awk '$10>=0.9 && $11>=1000 && $12>=0.5' >all.end.statistics.filt
     
@@ -790,7 +787,7 @@ rule merge_end_samSD: ##yes
             done | tr "," "\\t" | awk -F'\\t' '$10>=0.9 && $11>=1000 && $12>=0.5' | sort -u >ourend
         }}
 
-        Rscript {script_dir}/ref_SD/sam_sd/scripts/ednfilt.r filin.bedend "$fa" {script_dir}/ref_SD/sam_sd/scripts/paf2bed.py
+        Rscript {script_dir}/ref_SD/sam_sd/scripts/ednfilt.r filin.bedend "$fa" {script_dir}/ref_SD/sam_sd/scripts/paf2bed.py {sd_aligner:q}
         collect_filtered
         if [ ! -s ourend ]; then
             : > {output:q}
@@ -801,7 +798,7 @@ rule merge_end_samSD: ##yes
         mkdir -p endfilt1 && cd endfilt1
         rm -f *
         cut -f 1-12 ../endfilt/ourend >panSD_T2T.bed
-        Rscript {script_dir}/ref_SD/sam_sd/scripts/endfilt2.r panSD_T2T.bed "$fa" {script_dir}/ref_SD/sam_sd/scripts/paf2bed.py
+        Rscript {script_dir}/ref_SD/sam_sd/scripts/endfilt2.r panSD_T2T.bed "$fa" {script_dir}/ref_SD/sam_sd/scripts/paf2bed.py {sd_aligner:q}
         collect_filtered
         cut -f 1-12 ourend | sort -u > {output:q}
         """

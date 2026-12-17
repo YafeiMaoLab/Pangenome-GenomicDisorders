@@ -3,12 +3,9 @@ from pathlib import Path
 graph_refine_script = str(Path(workflow.basedir).parent / "scripts/graph_refine_parallel.py")
 
 base_dir=config['base_dir']
-script_dir=config['script_dir']
+script_dir = Path(workflow.basedir) / "scripts"
 data_dir=config['data_dir']
-regpara=config['reg']
-cen_mask=config['cen']
 
-acro_mask=config['acro']
 
 pro_name=config['name']
 # VCF=data_dir+pro_name+".vcf"
@@ -66,7 +63,6 @@ rule all:
 # 		'''
 # 		mkdir -p "{base_dir}01_preproc/spli_vcf/{wildcards.chr}/sam_anchor"
 # 		cd "{base_dir}01_preproc/spli_vcf/{wildcards.chr}/sam_anchor"
-# 		python {script_dir}/index_construction/scripts/confli_refine/gene_anchor_graph.py --w {base_dir}01_preproc/ --CHR  {wildcards.chr}
 # 		touch sam_anchor.OK
 
 # 		'''
@@ -134,7 +130,7 @@ rule gene_interseg_homo_var:
 		    mkdir -p "{base_dir}02_index_construction/inter_seg/{wildcards.chr}"
 		    cd "{base_dir}02_index_construction/inter_seg/{wildcards.chr}"
 		    win=$(ls {base_dir}01_preproc/spli_win/*{wildcards.chr}_cor_window.bed)
-		    python {script_dir}/index_construction/scripts/seg_homo/ref_sim.py --w  ${{win}}   --d {kmer_db_dir} --o chm13.sim --p {threads} --r {ref_fa} ##后面这些脚本内部的相关数据都要处理一下
+		    python {script_dir}/seg_homo/ref_sim.py --w  ${{win}}   --d {kmer_db_dir} --o chm13.sim --p {threads} --r {ref_fa} ##后面这些脚本内部的相关数据都要处理一下
 			"""
 
 rule gene_reg_out_bysam:
@@ -292,18 +288,19 @@ rule gene_interseg_calsims2k: ##from gene_reg_out_bysam2
 			"{base_dir}01_preproc/spli_vcf/{chr}/reg.vcf",
 			"{base_dir}01_preproc/spli_reg/{chr}.posCHM.txt",
 			f"{base_dir}01_preproc/chr_pair.lis.END",
+			mask=config["mask"],
 		output:
 			"{base_dir}02_index_construction/inter_seg/{chr}/results.pkl"       ##<2k
 		shell:
 			"""
 		  cd "{base_dir}02_index_construction/inter_seg/{wildcards.chr}"
 			##<2k
-			bedtools coverage -a <(cat "{base_dir}01_preproc/spli_vcf/{wildcards.chr}/sam_cor/grouped.tsv" |tail -n +2) -b {acro_mask} |awk '$10==0' |cut -f 1-6 >new.win.al.delacro
+			bedtools coverage -a <(cat "{base_dir}01_preproc/spli_vcf/{wildcards.chr}/sam_cor/grouped.tsv" |tail -n +2) -b {input.mask:q} |awk '$10==0' |cut -f 1-6 >new.win.al.delacro
 			chrval=$(cat "{base_dir}01_preproc/chr_pair.lis.END" |grep "{wildcards.chr}$" |cut -f2)
 			# bedtools coverage -a <(cat "{base_dir}01_preproc/spli_reg/{wildcards.chr}.posCHM.txt" |awk -v chr=$chrval 'OFS="\\t"{{print chr,$2,$3}}' ) -b <(cat new.win.short |cut -f 1,4,5 |awk 'OFS="\\t"{{print $1,$2-1000,$3+1000}}' |awk 'OFS="\\t"{{$2=($2<0)?1:$2}} 1') |nl -  |awk '$8>0'  |cut -f1  >reg.posid
 			# awk 'NR==FNR {{lines[$1]; next}} FNR==1 || FNR in lines'  <(cat reg.posid |awk '{{print $1+1}}' )  {base_dir}01_preproc/spli_reg/{wildcards.chr}.posCHM.csv >reg.pos
 			cp {base_dir}01_preproc/spli_vcf/{wildcards.chr}/headern ./
-			python {script_dir}/index_construction/scripts/seg_homo/sim_correct_s2k.py   --vcf {base_dir}01_preproc/spli_vcf/{wildcards.chr}/reg.vcf  --w new.win.al.delacro  --p {threads} --r {ref_fa}
+			python {script_dir}/seg_homo/sim_correct_s2k.py   --vcf {base_dir}01_preproc/spli_vcf/{wildcards.chr}/reg.vcf  --w new.win.al.delacro  --p {threads} --r {ref_fa}
 
 			"""
 
@@ -321,7 +318,7 @@ rule gene_refine_graph_seq: ##from gene_interseg_calsims2k
 		shell:
 			"""
 			cd {base_dir}02_index_construction/inter_seg/{wildcards.chr}/
-			python {script_dir}/index_construction/scripts/confli_refine/gene_refine.py --dot {base_dir}01_preproc/spli_vcf/{wildcards.chr}/sam_cor/cor.dot.1   --conflict	error.log			#cor.dot.1 and the error.log dict: sam:[window1,window2]
+			python {script_dir}/confli_refine/gene_refine.py --dot {base_dir}01_preproc/spli_vcf/{wildcards.chr}/sam_cor/cor.dot.1   --conflict	error.log			#cor.dot.1 and the error.log dict: sam:[window1,window2]
 			python {input.graph_code:q} --preproc {base_dir}01_preproc/ --chrom {wildcards.chr} --round 1 --threads {threads}
 			touch gene_seq.OK
 			"""
@@ -338,7 +335,7 @@ rule gene_interseg_calsims2k_db: ##from gene_interseg_calsims2k
 		shell:
 			"""
 		  cd "{base_dir}02_index_construction/inter_seg/{wildcards.chr}"
-			python {script_dir}/index_construction/scripts/seg_homo/sim_correct_s2k_db_n.py --d1 {kmer_db_dir} --p {threads} --r {ref_fa}
+			python {script_dir}/seg_homo/sim_correct_s2k_db_n.py --d1 {kmer_db_dir} --p {threads} --r {ref_fa}
 
 			"""
 ##samtools faidx /home/jmhan/project/HPRC_v2/run_decom/data/FA/CHM13.fa CHM13#0#chrX  >now.fa
@@ -368,7 +365,8 @@ rule inint_inte:
 	input:
 		rules.gene_reg_out_bysam3.output,
 		rules.gene_interseg_calsims2k_db.output,
-		rules.gene_vscore_inte_out.output
+		rules.gene_vscore_inte_out.output,
+		mask=config["mask"],
 	output:
 	    "{base_dir}02_index_construction/inter_seg/{chr}/other.reg"
 	shell:
@@ -376,8 +374,8 @@ rule inint_inte:
 		cd "{base_dir}02_index_construction/inter_seg/{wildcards.chr}"
 		awk 'FNR != 1' {{1..19}}.reg.out.sub > combined.al
 		win=$(ls {base_dir}01_preproc/spli_win/*{wildcards.chr}_cor_window.bed)
-		bedtools coverage -a $win -b {acro_mask} |awk '$7==0' |cut -f 1-3 >new.win
-		python {script_dir}/index_construction/scripts/confli_refine/other_absent.py --fill reg.out_n --dot combined.al --corres "{base_dir}01_preproc/spli_vcf/{wildcards.chr}/sam_cor/ref_cor.al"
+		bedtools coverage -a $win -b {input.mask:q} |awk '$7==0' |cut -f 1-3 >new.win
+		python {script_dir}/confli_refine/other_absent.py --fill reg.out_n --dot combined.al --corres "{base_dir}01_preproc/spli_vcf/{wildcards.chr}/sam_cor/ref_cor.al"
 		"""
 
 
@@ -428,7 +426,7 @@ rule gene_interseg_df:
 		"""
 		cd "{base_dir}02_index_construction/inter_seg/{wildcards.chr}"
 		awk 'FNR != 1' {{1..19}}.reg.out.sub2 > combined.al2
-		python {script_dir}/index_construction/scripts/seg_homo/inte_sim_refine.py --fill reg.out_n --dot combined.al --dot2 combined.al2 --corres "{base_dir}01_preproc/spli_vcf/{wildcards.chr}/sam_cor/ref_cor.al"
+		python {script_dir}/seg_homo/inte_sim_refine.py --fill reg.out_n --dot combined.al --dot2 combined.al2 --corres "{base_dir}01_preproc/spli_vcf/{wildcards.chr}/sam_cor/ref_cor.al"
 		touch gene_sd_vscore_SDsd.OK
 		"""
 

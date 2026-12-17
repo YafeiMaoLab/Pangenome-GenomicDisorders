@@ -60,7 +60,7 @@ def batched_count(counter, rows, starts, ends, fasta, legacy, result, sample,
                   checkpoint_dir, batch_size=100, **options):
     """Atomic batches, with original row indices restored on reload."""
     normalized_rows = [{str(key): value for key, value in row.items()} for row in rows]
-    signature = hashlib.sha256(json.dumps([sample, normalized_rows, starts, ends, options], sort_keys=True).encode())
+    signature = hashlib.sha256(json.dumps([sample, normalized_rows, starts, ends, options, os.environ.get("PANVNTR_MOTIF")], sort_keys=True).encode())
     for path in (Path(fasta), Path(str(fasta) + '.fai'), Path(legacy)/'process_otherpos2.py', Path(legacy)/'vnre_fun_moti.py', Path(__file__), Path(__file__).with_name('ins_cn_fast.py'), Path(counter.__code__.co_filename)):
         stat = path.stat(); signature.update(f'{path.resolve()}:{stat.st_size}:{stat.st_mtime_ns}'.encode())
     root = Path(checkpoint_dir) / signature.hexdigest(); root.mkdir(parents=True, exist_ok=True)

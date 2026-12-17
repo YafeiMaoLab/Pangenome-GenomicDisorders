@@ -93,6 +93,7 @@ inputs:
 | `inputs` | Paths to the graph, phased VCF, sample table, and chromosome table; formats are shown above |
 | `inputs.assembly_fasta_dir` | Indexed sample assembly FASTAs for downstream annotation |
 | `inputs.reference_repeatmasker`, `inputs.reference_trf` | Reference annotation BED files for downstream TE annotation; plain or gzip-compressed |
+| `inputs.sd_kmer_db` | Path to `inter_seg_kmer.pkl` for downstream SD similarity. Optional for graph preparation. |
 | `inputs.mask` | Optional mask BED with one interval per selected chromosome; omit to disable |
 
 ### Environment

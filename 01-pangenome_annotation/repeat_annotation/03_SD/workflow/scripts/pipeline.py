@@ -186,6 +186,10 @@ def source(args):
         checks = {}
         for a in b['sources'][key]:
             _,c,s,e = b['anchors'][a]
+            # The same haplotype uses identical coordinates, even without a self TSV.
+            if target == key:
+                checks[a] = ('PAIR_FULL', e-s)
+                continue
             bp = covered_bp(unions.get((target,c),[]),s,e)
             state = ('SOURCE_PAIR_FILE_MISSING' if not exists else
                      'TARGET_NO_RELATION_ROWS' if target not in seen else

@@ -1,4 +1,3 @@
-"""Generate isolated legacy workflows and a master DAG from one configuration."""
 import argparse, json, re, shutil
 from pathlib import Path
 import yaml
@@ -14,9 +13,9 @@ def prepare(config_path, destination):
     cfg = config_path if isinstance(config_path, dict) else yaml.safe_load(Path(config_path).read_text())
     dest = Path(destination).resolve(); dest.mkdir(parents=True, exist_ok=True)
     package = Path(__file__).resolve().parents[1]
-    vendor = package / 'vendor'
+    scripts = package / 'scripts'
     thresholds = dict(min_score=0.8, min_length_ratio=0.8,
-                      nonref_min_overlap_bp=5, nonref_min_coverage=0.10)
+                      nonref_min_overlap_bp=5, nonref_min_coverage=0.10, overlap_flag_min_fraction=0.0)
     supplied = cfg.get('thresholds', {})
     if not isinstance(supplied, dict) or supplied.keys() - thresholds.keys():
         raise ValueError(f'Invalid TE thresholds: {supplied}')
@@ -52,9 +51,7 @@ def prepare(config_path, destination):
         '/data/3/users/jmhan/APG/spli_gfa_chrom/output2/cluster_output/dup.tem.al.END.add': c['dup_file'],
         '/data/3/users/jmhan/APG/spli_gfa_chrom/output2/cluster_output/PARA/dup.TE': c['dup_te'],
         '/home/jmhan/project/APG/github/06_Pan-TE_RUN/run/HPRC1/scripts': c['te_scripts'].rstrip('/'),
-        '/home/jmhan/project/APG/github/06_Pan-TE_RUN/SMK/feature_1.r': str(vendor/'legacy/feature_1.r'),
-        '/home/jmhan/project/APG/github/05_Pan-SD_RUN/Pan_SD/': c['script_dir'],
-        '/home/jmhan/project/APG/github/05_Pan-SD_RUN/Pan_SD//': c['script_dir'],
+        '/home/jmhan/project/APG/github/06_Pan-TE_RUN/SMK/feature_1.r': str(scripts/'reference/feature_1.r'),
     }
     stages=[]
     parallel = cfg.get('gene_path_parallel', {})
@@ -71,18 +68,16 @@ def prepare(config_path, destination):
     ]
     for i, step in enumerate(STEPS):
         folder=dest/step; folder.mkdir(exist_ok=True)
-        text=(vendor/'legacy'/(step+'.smk')).read_text()
+        text=(package/'rules/reference'/(step+'.smk')).read_text()
         for old,new in sorted(replacements.items(),key=lambda x:-len(x[0])): text=text.replace(old,new)
         text=re.sub(r'^VCF=.*$', 'VCF='+repr(c.get('vcf','')), text, flags=re.M)
         text=re.sub(r'^GFA=.*$', 'GFA='+repr(c.get('gfa','')), text, flags=re.M)
         text=re.sub(r'^GFABASE=.*$', 'GFABASE='+repr(c.get('gfabase','gfabase')), text, flags=re.M)
         text=text.replace('allchrom.remove("NC_012920.1")','allchrom = [x for x in allchrom if x not in config.get("exclude_chromosomes", ["NC_012920.1"])]')
         text=text.replace('BED=data_dir+name+".bed"', 'BED=config.get("region_bed")')
-        # 04's old process_sample is a discarded annotation algorithm sharing 05's marker.
         if i == 3: text=text[:text.index('rule process_sample:')]
         text=re.sub(r'rule all:\s*\n.*?(?=^rule )','',text,count=1,flags=re.S|re.M)
         targets=products[i]
-        # Side products need producer aliases so child Snakemake can target them.
         if i == 0:
             targets=products[i]
         elif i == 1: targets=[te+'01_refine_data/'+s+'/combine.OK' for s in lines]
@@ -115,7 +110,7 @@ def prepare(config_path, destination):
         text=text.replace('{base_dir}/', '{base_dir}').replace('{candi_dir}/', '{candi_dir}')
         text=text.replace('-parallel 50', '-parallel '+str(cfg.get('cores',8)))
         if i == 2:
-            producer = vendor / 'pairwise/dup_simi_json.py'
+            producer = scripts / 'pairwise/dup_simi_json.py'
             old_producer = str(Path(c['te_scripts']) / 'dup_simi_json.py')
             if old_producer not in text:
                 raise ValueError('Cannot locate the high-similarity producer in stage 03')
@@ -139,8 +134,6 @@ def prepare(config_path, destination):
             if i == 0:
                 text=re.sub(r'^\s*f"\{candi_dir\}01_preproc/(?:gene_prep|gene_db|spli_reg/gene_reg_split)\.OK",?\s*$',
                             '', text, flags=re.M)
-                # Both files are consumed later. Give Snakemake an explicit
-                # dependency and keep base_dir out of the wildcard namespace.
                 sv = '{base_dir}02_index_construction/TE_div/{{chr}}/'
                 stem = '"{base_dir}02_index_construction/TE_div/{chr}/DEL.in"'
                 producer = f'f"{sv}DEL.in",\n\t\tf"{sv}seq.in"'
@@ -155,9 +148,7 @@ def prepare(config_path, destination):
                 text=text.replace('NR==FNR {{del[$1]; next}}','FILENAME==ARGV[1] {{del[$1]; next}}')
             if i == 1:
                 text=text.replace(str(Path(c['te_scripts'])/'inter_TE.r'),
-                                  str(vendor/'te_extract/inter_TE.r'))
-                # Recover a missing alignment side product even if the
-                # previous job wrote check.in before the stage failed.
+                                  str(scripts/'extraction/inter_TE.r'))
                 start=text.index('rule gene_sim_sv_reg:')
                 stop=text.index('rule gene_refine:',start)
                 chunk=text[start:stop]
@@ -201,15 +192,14 @@ def prepare(config_path, destination):
                                     'then\ntouch combine.OK RM_TE_fixed.bed\nelse',1)
                 targets = list(dict.fromkeys(targets+products[i]))
         text = text.replace('{script_dir}/index_construction/scripts/te_div/graph_TE_addDEL_panTE.py',
-                            str(vendor / 'te_extract/graph_TE_addDEL_panTE.py'))
+                            str(scripts / 'extraction/graph_TE_addDEL_panTE.py'))
         text = text.replace('{script_dir}/index_construction/scripts/te_div/gene_seq.py',
-                            str(vendor / 'te_extract/gene_seq.py'))
+                            str(scripts / 'extraction/gene_seq.py'))
         text='import os, re\n'+text
         save(folder/'Snakefile', text)
         save(folder/'config.yaml', yaml.safe_dump(c))
         stages.append(dict(name=step.replace('.','_'),snakefile=str(folder/'Snakefile'),config=str(folder/'config.yaml'),targets=targets,outputs=products[i]))
-    # Parent and nonref are independent child namespaces; their eager input checks run only after predecessors.
-    parent=cfg['parent'].copy(); parent.update(te_root=te,reference_bed=te+'pre_data/RM_TE_final.bed',sam_list=c['sam_list'],samples=samples,original_feature_r=str(vendor/'nonref/scripts/reference_feature_by_contig.r'))
+    parent=cfg['parent'].copy(); parent.update(te_root=te,reference_bed=te+'pre_data/RM_TE_final.bed',sam_list=c['sam_list'],samples=samples,original_feature_r=str(scripts/'nonref/reference_feature_by_contig.r'))
     population=[s for s in samples if s not in cfg['nonref'].get('exclude_population_targets', [])]
     nonref=cfg['nonref'].copy(); nonref.update(nonref_root=parent['output_dir'],refine_root=te+'01_refine_data',reference_bed=parent['reference_bed'],source_samples=population,target_samples=population,reference_iter=te+'01_refine_data/'+refs[0]+'/'+refs[0]+'.sim.iter.END',reference_sample=refs[0])
     parent['thresholds'] = nonref['thresholds'] = thresholds
@@ -224,8 +214,8 @@ def prepare(config_path, destination):
                            config=str(pair_cfg), targets=['all'],
                            outputs=[str(Path(pair['output_dir'])/'pairwise.complete.json')]))
     for name,settings,smk,outputs in [
-        ('06_parent',parent,vendor/'parent/05.nonref_parent_v3.smk',[parent['output_dir']+'/'+s+'/'+f for s in samples for f in ('RM_TE_clean.bed','anno.out_n','nonref_candidate.bed')]),
-        ('07_nonref',nonref,vendor/'nonref/workflow.smk',[nonref['output_dir']+'/complete.json',nonref['output_dir']+'/inputs.resolved.json']+[nonref['output_dir']+'/refined/'+s+'/TE_status.refined.tsv.gz' for s in population])]:
+        ('06_parent',parent,package/'rules/parent_filter.smk',[parent['output_dir']+'/'+s+'/'+f for s in samples for f in ('RM_TE_clean.bed','anno.out_n','nonref_candidate.bed')]),
+        ('07_nonref',nonref,package/'rules/nonreference.smk',[nonref['output_dir']+'/complete.json',nonref['output_dir']+'/inputs.resolved.json']+[nonref['output_dir']+'/refined/'+s+'/TE_status.refined.tsv.gz' for s in population])]:
         path=dest/(name+'.yaml');save(path, yaml.safe_dump(settings))
         stages.append(dict(name=name,snakefile=str(smk),config=str(path),targets=['all'],outputs=outputs))
     executable=cfg.get('snakemake','snakemake'); cores=int(cfg.get('cores',8))
@@ -249,16 +239,14 @@ def prepare(config_path, destination):
         Path(argv[6]).mkdir(parents=True,exist_ok=True)
         inputs=list(dict.fromkeys(previous+[stage['snakefile'],stage['config']]))
         if stage['name'] in ('06_parent','07_nonref'):
-            inputs.extend([str(vendor/'nonref/scripts/nonref_feature_all.r'),
+            inputs.extend([str(scripts/'nonref/nonref_feature_all.r'),
                            str(package/'scripts/decision_evidence.py')])
         if stage['name'] in ('02_refine_TE', '06_parent', '07_nonref'):
             inputs.append(str(package/'scripts/te_orientation.py'))
         if stage['name']=='07_nonref':
-            inputs.append(str(vendor/'nonref/scripts/annotation_backfill.py'))
+            inputs.append(str(scripts/'nonref/annotation_backfill.py'))
         if stage['name']=='06_parent':
-            inputs.append(str(vendor/'parent/scripts/extract_nonref_contig.py'))
-        # Stages 02 and 03 own their scientific files in the child DAG. The outer
-        # scheduler must not remove them on a failed completeness check.
+            inputs.append(str(scripts/'parent/extract_nonref_contig.py'))
         tracked = stage['outputs']
         receipt = None
         if stage['name'] in ('02_refine_TE', '03_gene_path'):

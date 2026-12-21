@@ -1,4 +1,3 @@
-"""Run shared preprocessing and expose its outputs in the SD work directory."""
 from combine_regional_graphs import combine_graphs
 
 SHARED = C["shared_preprocess"]
@@ -52,7 +51,7 @@ rule shared_sd_preprocess:
         samples=rules.combine_sd_regions.output.samples,
         chromosomes=rules.combine_sd_regions.output.chromosomes,
         workflow=str(SHARED_ROOT / "Snakefile"),
-        code=[str(p) for folder in ("scripts", "rules", "vendor")
+        code=[str(p) for folder in ("scripts", "rules")
               for p in (SHARED_ROOT / folder).rglob("*") if p.is_file() and p.suffix in (".py", ".smk")]
     output: ready=SHARED_READY, pairs=SHARED_PAIR_MANIFEST, lengths=str(SHARED_PRE / "reference.lengths.tsv")
     threads: workflow.cores

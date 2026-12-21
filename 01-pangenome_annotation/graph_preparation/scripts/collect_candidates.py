@@ -1,4 +1,3 @@
-"""Original candidate/orientation aggregation extracted from preprocessing.smk."""
 import argparse
 from types import SimpleNamespace
 p=argparse.ArgumentParser()

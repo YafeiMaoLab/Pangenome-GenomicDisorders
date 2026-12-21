@@ -1,4 +1,3 @@
-"""Remove reproducible TE work files after successful matrix export."""
 import argparse
 import json
 import os
@@ -24,7 +23,6 @@ def cleanup(output_dir, name):
         required_annotation = compute / 'nonref/matrix_labeled_annotations' / (sample + '.bed')
         if not required_annotation.is_file():
             raise FileNotFoundError('Cleanup requires labeled sample annotation: ' + str(required_annotation))
-    # Public annotation files can be links into work directories: preserve their data first.
     for sample in (compute / 'parent').glob('*'):
         if sample.is_dir() and not sample.is_symlink():
             for path in sample.iterdir():
@@ -51,7 +49,6 @@ def cleanup(output_dir, name):
                 remove(sample / name_)
     for name_ in ('feature', 'prepared', 'pairwise', 'raw', '_tmp'):
         remove(compute / 'nonref' / name_)
-    # Retain the reference TE BED needed to interpret reference matrix IDs.
     legacy = compute / 'legacy'
     keep = legacy / '02_index_construction/TE_div/pre_data/RM_TE_final.bed'
 
@@ -73,7 +70,6 @@ def cleanup(output_dir, name):
     for filename in ('reference.ID_mapping.tsv', 'nonreference.ID_mapping.tsv'):
         remove(matrices / filename)
     remove(matrices / '_cache')
-    # Expose all target-sample annotations and the reference annotation together.
     spec = json.loads((compute / 'nonref/inputs.resolved.json').read_text())
     targets = [(sample, compute / 'nonref/matrix_labeled_annotations' / (sample + '.bed'))
                for sample in [*spec['targets'], spec.get('reference_sample') or spec['chm13_sample']]]

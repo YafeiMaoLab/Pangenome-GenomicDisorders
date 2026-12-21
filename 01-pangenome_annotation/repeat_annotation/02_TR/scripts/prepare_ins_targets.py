@@ -1,4 +1,3 @@
-"""Collect directional Pair candidate graph paths for localized INS TR loci."""
 
 import argparse
 import csv
@@ -9,7 +8,7 @@ from recount_ins_nodes import table
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Collect directional Pair candidate graph paths for localized INS TR loci.')
     for name in ('catalog', 'samples', 'pair-root', 'bed-root', 'output'):
         parser.add_argument('--'+name, type=Path, required=True)
     parser.add_argument('--partition-dir', type=Path)

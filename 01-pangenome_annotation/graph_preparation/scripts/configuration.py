@@ -1,4 +1,3 @@
-"""Input contract and layout adapter; no biological calculations occur here."""
 import csv
 import json
 import re
@@ -39,7 +38,6 @@ def table(path, required):
 
 
 def normalize_mask_input(raw):
-    """Use inputs.mask, accepting the previous centromeres spelling."""
     if not isinstance(raw, dict):
         return raw
     raw = dict(raw)
@@ -150,7 +148,6 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
         cfg['index']['sample_denominator'] = len(samples)
     elif not isinstance(denominator,int) or isinstance(denominator,bool) or denominator<1:
         raise ValueError('index.sample_denominator must be a positive integer or null')
-    # Reject source files under this new output root, preventing accidental in-place runs.
     for source in input_files(cfg):
         if not _allow_generated and Path(source).is_relative_to(Path(cfg['output_dir'])):
             raise ValueError('Input data must be outside output_dir: '+source)
@@ -191,7 +188,6 @@ def link(source,target):
 
 
 def prepare(cfg):
-    """Validate external data, normalize naming and expose legacy filenames by symlink."""
     for path in input_files(cfg):
         if not Path(path).is_file():
             raise ValueError('Missing input: '+path)
@@ -241,7 +237,6 @@ def prepare(cfg):
 
 
 def source_files(cfg):
-    """External inputs only: generated intermediates must not invalidate identity."""
     if cfg.get('input_mode') != 'raw':
         return input_files(cfg)
     return sorted({v for k,v in cfg['raw_inputs'].items()
@@ -252,8 +247,6 @@ def load_config(raw, base, package):
     raw = normalize_mask_input(raw)
     if not isinstance(raw,dict):
         raise ValueError('Configuration YAML must contain a mapping')
-    # This entry point always preprocesses source GFA/VCF inputs.
-    # Ignore the former selector in existing configurations.
     normalized=dict(raw);normalized.pop('input_mode',None)
     normalized['parameters'] = {k:v for k,v in raw.get('parameters', {}).items() if k not in ('window_size', 'window_step')}
     base=Path(base)
@@ -302,7 +295,6 @@ def load_config(raw, base, package):
 
 
 def write_raw_spec(cfg):
-    """Protect raw preprocessing from stale sample files before any task writes."""
     for source in source_files(cfg):
         if not Path(source).is_file():
             raise ValueError('Missing raw input: '+source)

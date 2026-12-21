@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""One RM and one TRF invocation per sample's remaining regions; reuse complete batches."""
 import argparse,shutil
 from pathlib import Path
 from tasks import readjson,writejson,annotate,emit
@@ -34,7 +33,6 @@ def run(cfg,prepared,cached,out):
         with temp.open('wb') as dest:
             for src in pending:
                 with src.open('rb') as f:shutil.copyfileobj(f,dest)
-        # Stable input mtime supports a resume after annotation finished but before final marker.
         import hashlib
         def digest(p):
             h=hashlib.sha256()
@@ -45,7 +43,6 @@ def run(cfg,prepared,cached,out):
         else:temp.replace(fasta)
         folder=annotations/'sample_pending'
         if not reusable(folder,fasta):
-            # Avoid stale success markers after an interrupted replacement run.
             (folder/'complete.json').unlink(missing_ok=True)
             annotate(cfg,fasta,folder)
         batches.append('sample_pending')
@@ -55,6 +52,6 @@ def run(cfg,prepared,cached,out):
     emit('SAMPLE_COMPLETE',len(pending),'old batches combined into one RM/TRF input')
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__)
+    p=argparse.ArgumentParser(description="One RM and one TRF invocation per sample's remaining regions; reuse complete batches.")
     for name in ['config','prepared','cached','out']:p.add_argument('--'+name,required=True)
     a=p.parse_args();run(readjson(a.config),Path(a.prepared).resolve(),Path(a.cached).resolve(),Path(a.out).resolve())

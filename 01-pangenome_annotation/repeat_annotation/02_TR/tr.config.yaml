@@ -5,7 +5,9 @@ output_dir: results/03_TR
 
 tr_parameters:
   overlap:
-    min_fraction: 0.5  # Shared threshold for deduplication and overlap labels
+    min_fraction: 0.5  # Deduplication
+    require_cn_order: true
+    overlap_flag_min_fraction: 0.5  # Final overlap labels
   motif:
     min_motif_bp: 2      # REF, INS and Other: motif length >= 2 bp
     max_tr_bp: 10000     # Candidate length < limit, CN search windows <= limit (bp)
@@ -35,3 +37,5 @@ tr_parameters:
     chrom_mb: 16000
     sample_mb: 4000
     other_mb: 2000
+
+keep_core_intermediates: false

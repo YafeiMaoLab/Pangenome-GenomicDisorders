@@ -1,5 +1,3 @@
-"""Input contract and layout adapter; no biological calculations occur here."""
-import csv
 import json
 import re
 from pathlib import Path
@@ -24,22 +22,7 @@ def resolve(value, base):
     return str((p if p.is_absolute() else base/p).resolve())
 
 
-def table(path, required):
-    with Path(path).open(newline='') as handle:
-        reader = csv.DictReader(handle, delimiter='\t')
-        if not reader.fieldnames or not set(required).issubset(reader.fieldnames):
-            raise ValueError(f'{path}: required TSV header: {", ".join(required)}')
-        rows = [r for r in reader if any(r.values())]
-    if not rows:
-        raise ValueError(f'Empty manifest: {path}')
-    for n, row in enumerate(rows,2):
-        if None in row or any(not row.get(key) for key in required):
-            raise ValueError(f'{path}:{n}: missing field or incorrect number of columns')
-    return rows
-
-
 def normalize_mask_input(raw):
-    """Use inputs.mask, accepting the previous centromeres spelling."""
     if not isinstance(raw, dict):
         return raw
     raw = dict(raw)
@@ -55,7 +38,7 @@ def normalize_mask_input(raw):
     return raw
 
 
-def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False):
+def _validate_shared_config(raw, base, package, samples, chromosomes):
     raw = normalize_mask_input(raw)
     if not isinstance(raw,dict):
         raise ValueError('Configuration YAML must contain a mapping')
@@ -63,9 +46,9 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
     unknown = set(raw)-{'dataset','output_dir','reference','inputs','parameters','threads','refine','index','execution','bucket_chromosomes'}
     if unknown:
         raise ValueError('Unknown config keys: '+', '.join(sorted(unknown)))
-    sections = dict(reference={'name','haplotype'},inputs={'graph_gfa','graph_gfab','samples','chromosomes','windows','reference_lengths','candidates','mask'},
-                    threads={'paths','filter','downstream','refine','blocks','preprocess_alignment','preprocess_orientation'},refine={'enabled'},
-                    index={'sample_denominator'},execution={'python','Rscript','gfabase','bcftools'})
+    sections = dict(reference={'name','haplotype'},inputs={'graph_gfa','graph_gfab','samples','chromosomes','reference_lengths','candidates','mask'},
+                    threads={'paths','filter','downstream','refine','blocks'},refine={'enabled'},
+                    index={'sample_denominator'},execution={'python','Rscript','gfabase'})
     for section,allowed in sections.items():
         value=raw.get(section,{})
         if not isinstance(value,dict):
@@ -80,11 +63,9 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
     if not cfg['reference']['haplotype'].isdigit():
         raise ValueError('reference.haplotype must be a nonnegative integer')
     inputs = raw.get('inputs',{})
-    for key in ('samples','chromosomes','candidates'):
+    for key in ('samples','chromosomes','candidates','reference_lengths'):
         if not inputs.get(key):
             raise ValueError('Missing inputs.'+key)
-    if not inputs.get('windows') and not inputs.get('reference_lengths'):
-        raise ValueError('Supply inputs.windows or inputs.reference_lengths')
     if bool(inputs.get('graph_gfa')) == bool(inputs.get('graph_gfab')):
         raise ValueError('Set exactly one of inputs.graph_gfa and inputs.graph_gfab')
     cfg['inputs'] = {k:resolve(v,base) if v is not None else None for k,v in inputs.items()}
@@ -110,11 +91,10 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
             if target in parameters and parameters[target] != value:
                 raise ValueError('Conflicting frequency settings: '+alias+' and '+target)
             parameters[target] = value
-    # Ratios use actual sample-table rows, including the reference, not window paths.
     from decimal import Decimal, InvalidOperation, ROUND_FLOOR
     ratio_groups = {'low_support': frequency_groups['low_frequency'],
                     'high_support': frequency_groups['high_frequency']}
-    sample_count = len(_rows[0]) if _rows is not None else len(table(cfg['inputs']['samples'], ['sample','role','w_name','regions','w_path']))
+    sample_count = len(samples)
     scaling = {}
     for alias, targets in ratio_groups.items():
         if alias not in parameters:
@@ -145,17 +125,16 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
             raise ValueError('parameters.'+key+' must be '+('a nonnegative' if key.endswith('_frequency') else 'a positive')+' integer')
     if cfg['parameters']['path_merge'] != cfg['parameters']['block_size']:
         raise ValueError('path_merge must equal block_size: downstream scripts read .filt.<block_size>')
-    cfg['threads'] = dict(dict(paths=5, filter=30, downstream=30, refine=5, blocks=30, preprocess_alignment=4, preprocess_orientation=30),**raw.get('threads',{}))
+    cfg['threads'] = dict(dict(paths=5, filter=30, downstream=30, refine=5, blocks=30),**raw.get('threads',{}))
     if any(not isinstance(v,int) or isinstance(v,bool) or v<1 for v in cfg['threads'].values()):
         raise ValueError('All thread counts must be positive integers')
     cfg['refine'] = dict(dict(enabled=True),**raw.get('refine',{}))
     if not isinstance(cfg['refine']['enabled'],bool):
         raise ValueError('refine.enabled must be true or false')
-    cfg['execution'] = dict(dict(python='python',Rscript='Rscript',gfabase='gfabase',bcftools='bcftools'),**raw.get('execution',{}))
+    cfg['execution'] = dict(dict(python='python',Rscript='Rscript',gfabase='gfabase'),**raw.get('execution',{}))
     cfg['bucket_chromosomes'] = list(raw.get('bucket_chromosomes',[]))
     sample_manifest = Path(cfg['inputs']['samples'])
     chrom_manifest = Path(cfg['inputs']['chromosomes'])
-    samples = _rows[0] if _rows is not None else table(sample_manifest,['sample','role','w_name','regions','w_path'])
     for row in samples:
         row['sample'] = require_id(row['sample'],'sample')
         row['w_name'] = require_id(row['w_name'],'w_name')
@@ -174,7 +153,6 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
     refs = [r for r in samples if r['role']=='reference']
     if len(refs)!=1:
         raise ValueError('Sample manifest must contain exactly one reference row')
-    chromosomes = _rows[1] if _rows is not None else table(chrom_manifest,['chrom','ref_nodes','vcf'])
     for row in chromosomes:
         row['chrom'] = require_id(row['chrom'],'chrom')
         row['ref_nodes'] = resolve(row['ref_nodes'],chrom_manifest.parent)
@@ -191,9 +169,8 @@ def load_prepared_config(raw, base, package, _rows=None, _allow_generated=False)
         cfg['index']['sample_denominator'] = len(samples)
     elif not isinstance(denominator,int) or isinstance(denominator,bool) or denominator<1:
         raise ValueError('index.sample_denominator must be a positive integer or null')
-    # Reject source files under this new output root, preventing accidental in-place runs.
     for source in input_files(cfg):
-        if not _allow_generated and Path(source).is_relative_to(Path(cfg['output_dir'])):
+        if Path(source).is_relative_to(Path(cfg['output_dir'])):
             raise ValueError('Input data must be outside output_dir: '+source)
     return cfg
 
@@ -234,14 +211,13 @@ def link(source,target):
 
 
 def prepare(cfg):
-    """Validate external data, normalize naming and expose legacy filenames by symlink."""
     for path in input_files(cfg):
         if not Path(path).is_file():
             raise ValueError('Missing input: '+path)
     out=Path(cfg['output_dir'])
     identity = dict(dataset=cfg['dataset'],reference=cfg['reference'],parameters=cfg['parameters'],
                     index=cfg['index'],refine=cfg['refine'],
-                    inputs={p:dict(size=Path(p).stat().st_size,mtime_ns=Path(p).stat().st_mtime_ns) for p in source_files(cfg)})
+                    inputs={})
     state = out/'.input_identity.json'
     if state.exists() and json.loads(state.read_text()) != identity:
         raise ValueError('Input data or analysis parameters changed: choose a new output_dir to avoid reusing legacy caches.')
@@ -249,29 +225,10 @@ def prepare(cfg):
     paths=staged_files(cfg)
     ref=cfg['reference'];prefix=ref['name']+'#'+ref['haplotype']+'#'
     chroms={r['chrom'] for r in cfg['chromosomes']}
-    if cfg['inputs'].get('reference_lengths'):
-        from generate_windows import generate_windows
-        generate_windows(cfg['inputs']['reference_lengths'], paths['windows'],
-                         cfg['parameters']['window_size'], cfg['parameters']['window_step'],
-                         chroms, regions=cfg.get('raw_inputs', {}).get('regions_bed'), prefix=prefix)
-    else:
-        windows=[];seen=set()
-        for n,line in enumerate(Path(cfg['inputs']['windows']).read_text().splitlines(),1):
-            if not line.strip() or line.startswith('#'):
-                continue
-            z=line.split()
-            if len(z)<3:
-                raise ValueError(f'windows:{n}: expected at least 3 columns')
-            c=z[0][len(prefix):] if z[0].startswith(prefix) else z[0]
-            if c not in chroms:
-                continue
-            a,b=map(int,z[1:3])
-            if a<0 or b<a:
-                raise ValueError(f'windows:{n}: invalid interval')
-            z[0]=prefix+c;windows.append('\t'.join(z));seen.add(c)
-        if chroms-seen:
-            raise ValueError('No input windows for: '+', '.join(sorted(chroms-seen)))
-        Path(paths['windows']).write_text('\n'.join(windows)+'\n')
+    from generate_windows import generate_windows
+    generate_windows(cfg['inputs']['reference_lengths'], paths['windows'],
+                     cfg['parameters']['window_size'], cfg['parameters']['window_step'],
+                     chroms, prefix=prefix)
     masks={}
     if cfg['inputs'].get('mask'):
         for n,line in enumerate(Path(cfg['inputs']['mask']).read_text().splitlines(),1):
@@ -306,45 +263,22 @@ def prepare(cfg):
     (out/'effective_config.json').write_text(json.dumps(cfg,indent=2)+'\n')
 
 
-def source_files(cfg):
-    """External inputs only: generated intermediates must not invalidate identity."""
-    if cfg.get('input_mode') != 'raw':
-        return input_files(cfg)
-    return sorted({v for v in cfg['raw_inputs'].values() if v})
-
-
 def load_shared_config(raw, base, package):
-    """Reuse completed shared preprocessing without external TSV manifests."""
     raw = normalize_mask_input(raw)
     import copy
     base = Path(base)
-    automatic = raw.get('shared_preprocess_config')
-    if automatic:
-        from shared_preprocessing import load_shared_spec
-        configfile = resolve(automatic, base)
-        workflow = str(Path(package).resolve().parents[1] / 'graph_preparation/Snakefile')
-        metadata, dependencies = load_shared_spec(configfile, workflow)
-        root = Path(metadata['output_dir'])
-        if raw.get('shared_preprocess') and resolve(raw['shared_preprocess'], base) != str(root):
-            raise ValueError('shared_preprocess must match upstream output_dir')
-    else:
-        if not raw.get('shared_preprocess'):
-            raise ValueError('Provide shared_preprocess_config or a completed shared_preprocess directory')
-        root = Path(resolve(raw['shared_preprocess'], base))
-    manifest = root/'graph_preprocess.json'
+    if not raw.get('shared_preprocess'):
+        raise ValueError('Provide a completed shared_preprocess directory')
+    root = Path(resolve(raw['shared_preprocess'], base))
     snapshot = root/'preprocess/raw_config.json'
-    if automatic:
-        shared = {'coordinate_root': str(root/'preprocess/01_preproc')}
-    else:
-        metadata = json.loads(snapshot.read_text())
-        shared = json.loads(manifest.read_text())
+    manifest = root/'graph_preprocess.json'
+    metadata = json.loads(snapshot.read_text())
+    shared = json.loads(manifest.read_text())
     if not shared.get('coordinate_root'):
         raise ValueError('Shared manifest has no coordinate_root')
     pre = root/'preprocess/01_preproc'
     normalized = copy.deepcopy(raw)
-    normalized.pop('input_mode', None)
     normalized.pop('shared_preprocess', None)
-    normalized.pop('shared_preprocess_config', None)
     marker = normalized.pop('preprocessing_ok', None)
     if marker is not None:
         marker = resolve(marker, base)
@@ -368,7 +302,6 @@ def load_shared_config(raw, base, package):
     for row in chromosomes:
         row['ref_nodes'] = str(pre/'spli_reg'/(row['chrom']+'.posCHM.txt'))
         row['vcf'] = str(pre/'spli_vcf'/row['chrom']/(row['chrom']+'.vcf'))
-    # These provenance files replace external sample/chromosome TSV dependencies.
     inputs = dict(samples=str(snapshot), chromosomes=str(manifest),
                   reference_lengths=shared.get('reference_lengths', str(pre/'reference.lengths.tsv')),
                   candidates=str(pre/'conti_path/al.can.pos.ori'),
@@ -382,14 +315,9 @@ def load_shared_config(raw, base, package):
             raise ValueError('Supply inputs.graph_gfa or inputs.graph_gfab')
         inputs[key] = original[key]
     normalized['inputs'] = inputs
-    cfg = load_prepared_config(normalized, base, package, (samples, chromosomes))
+    cfg = _validate_shared_config(normalized, base, package, samples, chromosomes)
     cfg['input_mode'] = 'shared'
     cfg['shared_preprocess'] = str(root)
-    if automatic:
-        cfg['shared_preprocess_config'] = configfile
-        cfg['shared_workflow'] = workflow
-        cfg['shared_dependencies'] = dependencies
-        cfg['shared_plan'] = metadata
     if marker is not None:
         cfg['preprocessing_ok'] = marker
     return cfg
@@ -399,73 +327,8 @@ def load_config(raw, base, package):
     raw = normalize_mask_input(raw)
     if not isinstance(raw,dict):
         raise ValueError('Configuration YAML must contain a mapping')
-    mode=raw.get('input_mode','shared' if (raw.get('shared_preprocess_config') or raw.get('shared_preprocess')) else ('raw' if raw.get('inputs',{}).get('vcf') else 'prepared'))
-    if mode == 'shared':
-        return load_shared_config(raw, base, package)
-    if mode not in ('raw','prepared'):
-        raise ValueError('input_mode must be raw, prepared or shared')
-    normalized=dict(raw);normalized.pop('input_mode',None)
-    if mode=='prepared':
-        cfg=load_prepared_config(normalized,base,package)
-        cfg['input_mode']='prepared'
-        return cfg
-    base=Path(base)
-    inputs=raw.get('inputs',{})
-    allowed={'graph_gfa','graph_gfab','vcf','samples','chromosomes','mask','regions_bed'}
-    if set(inputs)-allowed:
-        raise ValueError('Unknown raw inputs: '+', '.join(sorted(set(inputs)-allowed)))
-    for key in ('graph_gfa','vcf','samples','chromosomes'):
-        if not inputs.get(key):
-            raise ValueError('Raw input mode requires inputs.'+key)
-    external={k:resolve(v,base) if v is not None else None for k,v in inputs.items()}
-    output=Path(resolve(raw.get('output_dir','results'),base))
-    pre=output/'preprocess/01_preproc'
-    samples=table(external['samples'],['sample','genome','haplotype','role'])
-    for row in samples:
-        row['genome']=require_id(row['genome'],'genome')
-        row['haplotype']=str(row['haplotype'])
-        if not row['haplotype'].isdigit():
-            raise ValueError('Sample haplotype must be a nonnegative integer: '+row['sample'])
-        row['individual']=row.get('individual') or row['genome']
-        row['w_name']=row['genome']+'_'+row['haplotype']
-        row['regions']=str(pre/'Wpath'/row['sample']/'temp')
-        row['w_path']=str(pre/'Wpath'/row['sample']/(row['w_name']+'_{chrom}.W'))
-    chromosomes=table(external['chromosomes'],['chrom'])
-    for row in chromosomes:
-        row['ref_nodes']=str(pre/'spli_reg'/(row['chrom']+'.posCHM.txt'))
-        row['vcf']=str(pre/'spli_vcf'/row['chrom']/(row['chrom']+'.vcf'))
-        row['vcf_chrom']=row.get('vcf_chrom') or row['chrom']
-        if any(c.isspace() for c in row['vcf_chrom']):
-            raise ValueError('VCF contig names may not contain whitespace')
-    normalized['inputs']=dict(samples=external['samples'],chromosomes=external['chromosomes'],
-        reference_lengths=str(pre/'reference.lengths.tsv'),candidates=str(pre/'conti_path/al.can.pos.ori'),
-        mask=external.get('mask'))
-    graph_key='graph_gfab' if external.get('graph_gfab') else 'graph_gfa'
-    normalized['inputs'][graph_key]=external[graph_key]
-    cfg=load_prepared_config(normalized,base,package,(samples,chromosomes),True)
-    ref=next(r for r in cfg['samples'] if r['role']=='reference')
-    if ref['genome']!=cfg['reference']['name'] or ref['haplotype']!=cfg['reference']['haplotype']:
-        raise ValueError('Reference sample genome/haplotype must match reference.name/haplotype')
-    cfg['input_mode']='raw';cfg['raw_inputs']=external
-    for path in source_files(cfg):
-        if Path(path).is_relative_to(output):
-            raise ValueError('Raw source data must be outside output_dir: '+path)
-    return cfg
-
-
-def write_raw_spec(cfg):
-    """Protect raw preprocessing from stale sample files before any task writes."""
-    for source in source_files(cfg):
-        if not Path(source).is_file():
-            raise ValueError('Missing raw input: '+source)
-    root=Path(cfg['output_dir'])/'preprocess';root.mkdir(parents=True,exist_ok=True)
-    identity=dict(dataset=cfg['dataset'],reference=cfg['reference'],parameters=cfg['parameters'],
-        index=cfg['index'],refine=cfg['refine'],
-        inputs={p:dict(size=Path(p).stat().st_size,mtime_ns=Path(p).stat().st_mtime_ns) for p in source_files(cfg)})
-    marker=root/'.source_identity.json'
-    if marker.exists() and json.loads(marker.read_text())!=identity:
-        raise ValueError('Raw inputs or analysis parameters changed: choose a new output_dir')
-    marker.write_text(json.dumps(identity,indent=2)+'\n')
-    (root/'raw_config.json').write_text(json.dumps(cfg,indent=2)+'\n')
-    pre=root/'01_preproc';pre.mkdir(exist_ok=True)
-    (pre/'cor_name.bed').write_text(''.join(f'{r["sample"]}\t{r["w_name"]}\n' for r in cfg['samples']))
+    raw = dict(raw)
+    raw.pop('keep_core_intermediates', None)
+    if raw.pop('input_mode', 'shared') != 'shared' or 'shared_preprocess_config' in raw or not raw.get('shared_preprocess'):
+        raise ValueError('Only shared input is supported. Set shared_preprocess to the completed Graph Preparation output directory.')
+    return load_shared_config(raw, base, package)

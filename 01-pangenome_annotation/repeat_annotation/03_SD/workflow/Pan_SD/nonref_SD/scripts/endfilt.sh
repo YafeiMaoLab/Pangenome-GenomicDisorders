@@ -1,6 +1,6 @@
-infile=$1  ##all1.end.statistics.filt.in
-rmfile=$2  ##rm.out
-rmtrffile=$3 ##rm_trf.s.bed
+infile=$1
+rmfile=$2
+rmtrffile=$3
 out=$4
 cat $rmfile | grep Satellite | cut -f 1-3 | bedtools sort -i - |  bedtools merge -i - | bedtools coverage -header -a <(cat $infile |tail -n +2) -b -  >end1.statistics.ascov.txt
 less -S  end1.statistics.ascov.txt |awk '$10>=0.9 && $11>=1000  && $12>=0.5 && $16<=0.7{print $0}'  >end1.statistics.ascov.end

@@ -1,4 +1,3 @@
-"""Run one sample using the configured Python/tool environment."""
 import argparse,json
 from pathlib import Path
 from driver import effective_refine

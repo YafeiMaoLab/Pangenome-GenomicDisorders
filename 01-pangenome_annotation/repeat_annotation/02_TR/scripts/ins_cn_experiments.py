@@ -1,4 +1,3 @@
-"""Opt-in, exact-result INS experiments; never truncate evidence."""
 import csv
 import hashlib
 import json
@@ -58,7 +57,6 @@ def indexed_nodes(path, wanted, cache_dir):
 
 def batched_count(counter, rows, starts, ends, fasta, legacy, result, sample,
                   checkpoint_dir, batch_size=100, **options):
-    """Atomic batches, with original row indices restored on reload."""
     normalized_rows = [{str(key): value for key, value in row.items()} for row in rows]
     signature = hashlib.sha256(json.dumps([sample, normalized_rows, starts, ends, options, os.environ.get("PANVNTR_MOTIF")], sort_keys=True).encode())
     for path in (Path(fasta), Path(str(fasta) + '.fai'), Path(legacy)/'process_otherpos2.py', Path(legacy)/'vnre_fun_moti.py', Path(__file__), Path(__file__).with_name('ins_cn_fast.py'), Path(counter.__code__.co_filename)):
@@ -93,11 +91,8 @@ def batched_count(counter, rows, starts, ends, fasta, legacy, result, sample,
 
 def deduplicated_count(counter, rows, starts, ends, fasta, legacy, result, sample,
                        checkpoint_dir=None, batch_size=100, **options):
-    """Share only identical counting inputs; expand back to every original TR."""
     unique, lo, hi, indices, lookup = [], {}, {}, [], {}
     for index, row in enumerate(rows):
-        # Only the two locus labels and bookkeeping index are not biological
-        # inputs. All other fields, including exact motif spelling, are keyed.
         biological = {str(k):v for k,v in row.items() if k not in (0,'1','corres_path')}
         key = json.dumps([biological,starts[index],ends[index]],sort_keys=True)
         if key not in lookup:
@@ -117,7 +112,6 @@ def deduplicated_count(counter, rows, starts, ends, fasta, legacy, result, sampl
         call = list(calls[identity]); row = rows[index]
         if not (len(call)==13 or (len(call)==14 and isinstance(call[-1],dict))) or metadata[identity][0]!=identity:
             raise ValueError('Unexpected legacy CN output layout')
-        # Restore all legacy record identity columns, not merely CN.
         call[0],call[1],call[9] = str(index),str(row[0]),str(row['1'])
         expanded.append(call)
         meta.append([index,*metadata[identity][1:]])

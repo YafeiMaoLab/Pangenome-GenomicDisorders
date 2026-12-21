@@ -1,4 +1,3 @@
-"""Import the authoritative legacy REF matrix and its matched sample coordinates."""
 import argparse
 from collections import Counter
 import csv
@@ -12,7 +11,7 @@ ID = re.compile(r"(.+)_(\d+)_(\d+)@\d+")
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description='Import the authoritative legacy REF matrix and its matched sample coordinates.')
     for field in ("matrix", "legacy-root", "panel", "output"):
         p.add_argument("--" + field, type=Path, required=True)
     p.add_argument("--chromosomes", nargs="+", required=True)
@@ -44,12 +43,10 @@ def main():
             chrom = contig.rsplit("#", 1)[-1]
             if chrom not in args.chromosomes:
                 continue
-            # Legacy TRF catalog coordinates are 1-based inclusive.
             catalog.append((uid, "REF", chrom, int(start) - 1, end, ".", motifs[uid], ref, ref, ".", "."))
             values[uid] = tuple((columns[i], row[i]) for i in columns if row[i] not in {"", ".", "NAN", "NaN", "nan"})
     args.output.mkdir(parents=True, exist_ok=True)
     write(args.output / "catalog.tsv", META, catalog)
-    # Stream directly to the sample files and keep the original matrix CN.
     from contextlib import ExitStack
     with ExitStack() as stack:
         writers = {}

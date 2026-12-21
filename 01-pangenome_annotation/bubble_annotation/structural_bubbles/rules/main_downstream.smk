@@ -5,7 +5,7 @@ rule gene_com_spli:
         grouped=rules.group_reg.output.done,
         refnode=PRE_DIR + "/spli_reg/{chr}.posCHM.txt",
         can=CAN_FILE,
-        script=PROCESS_SCRIPT + "/05.spli.py"
+        script=PROCESS_SCRIPT + "/split_large_regions.py"
     output:
         done=BUB_DIR + "/{chr}/spli_lar.OK"
     params:
@@ -34,7 +34,7 @@ rule gene_com_pathdoubef:
         refnode=PRE_DIR + "/spli_reg/{chr}.posCHM.txt",
         can=CAN_FILE,
         cen=cen_mask,
-        script=PROCESS_SCRIPT + "/04.subregion_n_extend_lar_chan2.py"
+        script=PROCESS_SCRIPT + "/extend_large_regions.py"
     output:
         sta=BUB_DIR + "/{chr}/lar.STA",
         done=BUB_DIR + "/{chr}/2.init_path_com.OK"
@@ -68,8 +68,8 @@ rule filter_both_branches:
         large=rules.gene_com_pathdoubef.output.done,
         lar=rules.gene_com_pathdoubef.output.sta,
         cen=cen_mask,
-        refine=BUB_SCRIPT + "/refine_S_gfa_refine.py",
-        filter=BUB_SCRIPT + "/filter_path_pa_refine_filt_refine.py"
+        refine=BUB_SCRIPT + "/extract_subgraph_segments.py",
+        filter=BUB_SCRIPT + "/filter_region_paths.py"
     output:
         done=BUB_DIR + "/{chr}/3.filter.OK"
     params:
@@ -98,8 +98,8 @@ rule process_dup_path:
     input:
         done=rules.filter_both_branches.output.done,
         cen=cen_mask,
-        process=PROCESS_SCRIPT + "/03.dup_process_refine.py",
-        filter=BUB_SCRIPT + "/filter_path_pa_refine_filt_dup_refine.py"
+        process=PROCESS_SCRIPT + "/cluster_duplications.py",
+        filter=BUB_SCRIPT + "/filter_duplication_paths.py"
     output:
         done=BUB_DIR + "/{chr}/4.process_dup.OK"
     params:

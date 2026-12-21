@@ -1,4 +1,3 @@
-"""Interface to the common graph-preparation workflow; no analysis algorithms."""
 import importlib.util
 import json
 from pathlib import Path
@@ -14,7 +13,7 @@ def load_shared_spec(configfile, workflow):
     raw = yaml.safe_load(configfile.read_text())
     cfg = module.load_config(raw, configfile.parent, workflow.parent)
     sources = [str(configfile), str(workflow), *module.source_files(cfg)]
-    for folder in ("scripts", "rules", "vendor"):
+    for folder in ("scripts", "rules"):
         sources.extend(str(p) for p in (workflow.parent / folder).rglob("*")
                        if p.is_file() and p.suffix in (".py", ".smk", ".sh", ".c"))
     return cfg, sorted(set(sources))

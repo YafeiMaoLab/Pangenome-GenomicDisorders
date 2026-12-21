@@ -13,13 +13,10 @@ with open(datf, 'r') as dat:
 		splitline = line.split()
 		if( line.startswith("Sequence:") ):
 			chrom = int(line.split()[1].strip())
-			#sys.stderr.write(chrom + "\n")
 		elif( line.startswith("@") ):
-			chrom = splitline[0][1:].strip() # grab everything after the @ in the first word
+			chrom = splitline[0][1:].strip()
 		else:
-			# Catch index errors when line is blank
 			try:
-				# Check if in header sequence (all non-header lines start with an int: start pos)
 				try:
 					int(splitline[0])
 				except ValueError:

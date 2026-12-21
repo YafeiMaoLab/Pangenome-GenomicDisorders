@@ -32,7 +32,6 @@ def process_file(file):
     otherid = loaded_vars['var1']
     loaded_vars.clear()
     
-    # Start threads for writing files
     pairset_thread = threading.Thread(target=write_pairset, args=(file_name, pairset))
     jacset_thread = threading.Thread(target=write_jacset, args=(file_name, jacset))
     otherid_thread = threading.Thread(target=write_otherid, args=(file_name, otherid))

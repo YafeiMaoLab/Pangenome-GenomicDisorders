@@ -22,8 +22,8 @@ REF_HAP = CFG["reference"]["haplotype"]
 REF_PANSN = GRAPH_REF + "#" + REF_HAP
 REF_AT = GRAPH_REF + "@" + REF_HAP + "@"
 GFAB_FILE = WORK + "/graph/graph.gfab"
-BUB_SCRIPT = str(PACKAGE / "vendor/bub")
-PROCESS_SCRIPT = BUB_SCRIPT + "/process_bubble"
+BUB_SCRIPT = str(PACKAGE / "scripts/bubbles")
+PROCESS_SCRIPT = BUB_SCRIPT + "/regions"
 PYTHON_BIN = CFG["execution"]["python"]
 RSCRIPT_BIN = CFG["execution"]["Rscript"]
 GFABASE_BIN = CFG["execution"]["gfabase"]
@@ -69,8 +69,6 @@ repair_REPAIR = REFINE_DIR
 repair_MAIN = BUB_DIR
 
 shell.executable("/bin/bash")
-# Legacy Python scripts invoke python/gfabase/bedtools as subprocesses. Resolve all
-# configured tool directories consistently, rather than patching their algorithms.
 tool_dirs = [str(Path(GFABASE_BIN).parent)] if os.path.isabs(GFABASE_BIN) else []
 if tool_dirs:
     os.environ["PATH"] = os.pathsep.join(dict.fromkeys(tool_dirs)) + os.pathsep + os.environ.get("PATH", "")

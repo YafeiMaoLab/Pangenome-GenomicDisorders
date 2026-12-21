@@ -8,8 +8,6 @@ from concurrent.futures import ProcessPoolExecutor
 import sys
 
 def load_config():
-    """加载配置参数"""
-    # 这里可以根据需要从配置文件、环境变量或命令行参数获取
     config = {
         'base_dir': None,
         'fa': None
@@ -17,18 +15,16 @@ def load_config():
     return config
 
 def find_working_folders(base_dir):
-    """寻找需要处理的文件夹"""
     all_folders = glob.glob(os.path.join(base_dir, "*/"))
-    print(f"找到所有文件夹: {all_folders}")
+    print(f"All folders found: {all_folders}")
     
-    # 排除不需要处理的文件夹
     exclude_folders = ['minimapsplit', 'minimapspnow', 'endfilt', 'split']
     folder_names = [
         os.path.basename(f.rstrip('/')) 
         for f in all_folders 
         if os.path.basename(f.rstrip('/')) not in exclude_folders
     ]
-    print(f"需要处理的文件夹: {folder_names}")
+    print(f"Folders to process: {folder_names}")
     return folder_names
 
 
@@ -46,75 +42,69 @@ def process_single_folder(folder_name, base_dir, fa_file):
             base_dir
         ]
         
-        print(f"执行命令: {' '.join(cmd)}")
+        print(f"Running command: {' '.join(cmd)}")
         
-        # 运行命令并重定向输出到日志文件
         with open(log_file, 'w') as log_f:
             result = subprocess.run(cmd, stdout=log_f, stderr=subprocess.PIPE, text=True)
         
         if result.returncode == 0:
-            print(f"成功处理文件夹: {folder_name}")
+            print(f"Successfully processed folder: {folder_name}")
             return True
         else:
-            print(f"处理文件夹 {folder_name} 失败，错误: {result.stderr}")
+            print(f"Failed to process folder {folder_name}: {result.stderr}")
             return False
             
     except Exception as e:
-        print(f"处理文件夹 {folder_name} 时发生异常: {e}")
+        print(f"Exception while processing folder {folder_name}: {e}")
         return False
 
 def create_allclus_file(base_dir):
-    """创建allclus文件（如果需要）"""
     allclus_file = os.path.join(base_dir, "allclus")
     try:
         with open(allclus_file, 'w') as f:
             f.write("# All clusters processed\n")
-        print(f"创建allclus文件: {allclus_file}")
+        print(f"Creating allclus file: {allclus_file}")
         return True
     except Exception as e:
-        print(f"创建allclus文件失败: {e}")
+        print(f"Failed to create allclus file: {e}")
         return False
 
 def main():
-    parser = argparse.ArgumentParser(description="并行处理文件夹中的R脚本")
+    parser = argparse.ArgumentParser(description="Run R scripts in folders in parallel")
     parser.add_argument("--base_dir", "-b", required=True, 
-                       help="基础目录路径")
+                       help="Base directory path")
     parser.add_argument("--fa", "-f", required=True,
-                       help="FASTA文件路径")
+                       help="Path to the FASTA file")
     parser.add_argument("--threads", "-t", type=int, default=10,
-                       help="并行线程数 (默认: 10)")
+                       help="Number of parallel threads (default: 10)")
     
     args = parser.parse_args()
     if not os.path.exists(args.base_dir):
-        print(f"错误: 基础目录不存在: {args.base_dir}")
+        print(f"Error: Base directory not found: {args.base_dir}")
         sys.exit(1)
     
     if not os.path.exists(args.fa):
-        print(f"错误: FASTA文件不存在: {args.fa}")
+        print(f"Error: FASTA file not found: {args.fa}")
         sys.exit(1)
     
-    # 查找需要处理的文件夹
     folder_names = find_working_folders(args.base_dir)
     
     if not folder_names:
-        print("没有找到需要处理的文件夹")
+        print("No folders to process.")
         sys.exit(0)
     
-    print(f"找到 {len(folder_names)} 个需要处理的文件夹")
+    print(f"Found {len(folder_names)} folders to process")
     
     
-    # 并行处理所有文件夹
     successful_folders = []
     failed_folders = []
     
     with ProcessPoolExecutor(max_workers=args.threads) as executor:
-        # 提交所有任务
         future_to_folder = {
             executor.submit(process_single_folder, folder, args.base_dir, args.fa): folder 
             for folder in folder_names
         }
         
-        # 收集结果
         for future in future_to_folder:
             folder_name = future_to_folder[future]
             try:
@@ -124,7 +114,7 @@ def main():
                 else:
                     failed_folders.append(folder_name)
             except Exception as e:
-                print(f"处理文件夹 {folder_name} 时发生未预期错误: {e}")
+                print(f"Unexpected error processing folder {folder_name}: {e}")
                 failed_folders.append(folder_name)
     
     base_dir=args.base_dir

@@ -45,48 +45,25 @@ process_inte <- function(process_bef) {
   return(process_bef)
   
 }
-
-# chromosome <- args[1]
-
-# print(chromosome)
-#  folder_path=paste("/home/jmhan/pangenome/SD/callSD/callSDnew0.05/group/chr",chromosome,sep="")
-#  dir.create(folder_path, showWarnings = TRUE, recursive = TRUE)
-#  system(paste("rm ",folder_path,"/*",sep=""))
-#  system(paste("cd ",folder_path,sep=""))
-#  system(paste("cat /home/jmhan/pangenome/SD/callSD/callSDnew0.05/chr",chromosome,".pair.txt |tr '_' '\t' >",folder_path,"/chr",chromosome,".pair.txt",sep=""))
-#  system(paste("cat /home/jmhan/pangenome/SD/callSD/callSDnew0.05/chr",chromosome,".jac.txt |tr '_' '\t' >",folder_path,"/chr",chromosome,".jac.txt",sep=""))
-# data<-fread(paste(folder_path,"/chr",chromosome,".pair.txt",sep=""))
-# datajac<-fread(paste(folder_path,"/chr",chromosome,".jac.txt",sep=""))
-# data$jac=datajac$V4
-# data<-data[data$jac>=0.05,]
-# split_data <- split(data, list(data$V1, data$V4))
 library(data.table)
 data<-fread(args[1])
-#data<-fread("../endend")
-#data=data[data$V1=="chr15" & data$V4=="chr22",]
 split_data <- split(data, list(data$V1, data$V4))
 allname<-names(split_data)
 for(i in allname){
   if(nrow(split_data[[i]])==0){
     next
   }
-  #dir.create(paste(folder_path,"/",names(split_data)[i],sep=""), showWarnings = TRUE, recursive = TRUE)
-  #system(paste("rm ",folder_path,"/",names(split_data)[i],"/*",sep=""))
   x=split_data[[i]]
   x=distinct(x)
   x=process_inte(x)
   x$combo <- apply(x[, c("V1", "V2", "V3", "V4", "V5", "V6")], 1, function(y) {
-  # 将 V1 到 V6 列中的内容排序，确保位置互换的行被认为是重复的
   paste(sort(y), collapse = "-")
 })
   x <- x[!duplicated(x$combo), ]
   x <- x %>% select(-combo)
   dbscan_result <- dbscan(x[,c(2,3,5,6)], eps = 1000, minPts =1)
   x$cluster=dbscan_result$cluster
-  #fwrite(x, file = "chr15_chr22_cluster.csv")
   clustertable=table(dbscan_result$cluster)
-  # choose=names(clustertable[clustertable<=100 & clustertable>1])
-  # nochoose=names(clustertable[clustertable>100])
   nointe=names(clustertable[clustertable==1])
   chooseall=names(clustertable[clustertable>1])
   new=data.frame()
@@ -107,8 +84,6 @@ break
 }else{
   fwrite(nointedata, file =paste(rc,qc,"nointe.csv",sep="_"))
 }  
-
-
   if(length(chooseall)==0){
     next
   }
@@ -128,12 +103,10 @@ break
     }
     str1=paste(rc,":",nrs,"-",nre,sep="")
     str2=paste(qc,":",nqs,"-",nqe,sep="")
-    #sample="/home/jmhan/HPRC/HG00438.1.fa"
     sample=args[2]
     path="/home/jmhan/pangenome/SD/callSD/callSDnew0.05/cigar_call.py"
     path=args[3]
     command1=paste("bash -c 'python \"",args[4],"\" minimap2 <(samtools faidx ",sample," ",str1,") <(samtools faidx ",sample," ",str2,") -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 -c --eqx > a.paf && python ",path," --paf a.paf --o a.txt'",sep="")
-    #command1=paste("bash -c 'minimap2 -c --eqx <(samtools faidx ~/breakpoints/chm13v2.0.fa ",str1,") <(samtools faidx ~/breakpoints/chm13v2.0.fa ",str2,") -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 -c --eqx > a.paf && python /home/jmhan/pangenome/SD/callSD/callSDnew0.05/cigar_call.py --paf a.paf --o a.txt'",sep="")
     command <- "bash -c 'minimap2 -c --eqx <(samtools faidx ~/breakpoints/chm13v2.0.fa chr15:166487-222187) <(samtools faidx ~/breakpoints/chm13v2.0.fa chr22:226908-284237) -A 5 -B 4 -O 40 -E 1 -s 1000 -t 12 -c --eqx > a.paf && python /home/jmhan/pangenome/SD/callSD/callSDnew0.05/cigar_call.py --paf a.paf --o a.txt'"
     if (system(command1, intern = FALSE) != 0) stop("SD realignment failed")
     output1 <- system("cat a.txt|wc -l", intern = TRUE)
@@ -144,12 +117,10 @@ break
       output=output[2:length(output)]
       if(length(output)==1){
         output <- paste0(output, "\n")
-
       }
       output <- paste(output, collapse = "\n")
     }
     newdata<-fread(input = output, sep = "\t", header = FALSE)
-    #newdata<-read.table(text = output, sep = "\t", header = FALSE)
     if(nrow(newdata[newdata$V10<0.9 | newdata$V12<0.5,])!=0){
       otherlist<- c(otherlist,clusid)
     }
@@ -174,10 +145,6 @@ break
     newdata$large=large
     new<-rbind(new,newdata)
     print(output)
-    # newrow=as.data.frame(c(rc,nrs,nre,qc,nqs,nqe,idd))
-    # colnames(newrow)=c("rc","nrs","nre","qc","nqs","nqe","cluster")
-    # new=rbind(new,newrow)
-    # colnames(new)=c("rc","nrs","nre","qc","nqs","nqe","cluster")
     }
 after=new
 other=setdiff(chooseall,unique(new$cluster))
@@ -186,20 +153,10 @@ if(length(other)!=0){
 otherdata<-x[x$cluster %in% other,]
 fwrite(otherdata, file = paste(rc,qc,"other.csv",sep="_"))
 }
-
 if (file.exists(paste(rc,qc,"after.csv",sep="_") )){
   print("b")
 break
 }else{
   fwrite(after, file = paste(rc,qc,"after.csv",sep="_"))
 }
-
-
  }
-
-
-
-
-
-
-

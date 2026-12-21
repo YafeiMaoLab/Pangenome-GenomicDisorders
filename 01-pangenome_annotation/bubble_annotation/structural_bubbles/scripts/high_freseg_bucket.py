@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Restartable region bucket splitter; run in chromosome PATH directory."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
@@ -175,7 +174,7 @@ def run(args):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__)
+    p=argparse.ArgumentParser(description='Split regions into chromosome buckets.')
     p.add_argument('--i',required=True);p.add_argument('--p',type=int,default=4)
     p.add_argument('--buckets',type=int,default=64);p.add_argument('--buffer-mb',type=int,default=64)
     p.add_argument('--sort-memory',default='64M');p.add_argument('--progress-seconds',type=float,default=10)

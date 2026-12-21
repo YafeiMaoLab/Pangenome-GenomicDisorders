@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Directional source-to-target SD anchor coverage; no REF projection."""
 import argparse
 import csv
 import json
@@ -97,7 +96,6 @@ def prepare(args):
             else:
                 choices = {k for k in set(files) | set(sources)
                            if k.rsplit('_', 1)[0].casefold() == sample.casefold()}
-                # Explicit aliases also resolve reference directory names.
                 choices.update(v for k, v in aliases.items()
                                if k.rsplit('_', 1)[0].casefold() == sample.casefold())
                 if len(choices) != 1:
@@ -186,7 +184,6 @@ def source(args):
         checks = {}
         for a in b['sources'][key]:
             _,c,s,e = b['anchors'][a]
-            # The same haplotype uses identical coordinates, even without a self TSV.
             if target == key:
                 checks[a] = ('PAIR_FULL', e-s)
                 continue
@@ -194,7 +191,6 @@ def source(args):
             state = ('SOURCE_PAIR_FILE_MISSING' if not exists else
                      'TARGET_NO_RELATION_ROWS' if target not in seen else
                      'PAIR_FULL' if bp == e-s else 'PAIR_PARTIAL' if bp else 'PAIR_NONE')
-            # Sparse results; no-overlap reason is reconstructed from metadata.
             if bp: checks[a] = (state,bp)
         dump(out/(target+'.pkl'), dict(policy=POLICY,source=key,target=target,
              exists=exists,seen=target in seen,checks=checks))
@@ -243,7 +239,7 @@ def fill(args):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description='Directional source-to-target SD anchor coverage; no REF projection.')
     subs = p.add_subparsers(dest='command',required=True)
     for command,fields in [('prepare',['spec','bundle']),('source',['bundle','source','output']),
                            ('fill',['bundle','sample','input','output','details','source-dir']),

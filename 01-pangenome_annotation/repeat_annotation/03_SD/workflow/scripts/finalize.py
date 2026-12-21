@@ -1,13 +1,10 @@
-"""Portable recovery bridge, strict candidate filtering, matrices and AF.
-
-Biological decisions use the snapshotted production classifier and region core.
-"""
 import csv
 import gzip
 import json
 from pathlib import Path
 from collections import defaultdict, Counter
 import region_core as core
+import sd_overlap
 
 
 LABELS = {'PASS': 'present', 'FAIL': 'absent', 'MERGED': 'ambiguous',
@@ -57,8 +54,6 @@ def finalize_sample(cfg, sample, out):
             original[k].append(r); found.add(k)
     if found != set(changes):
         raise ValueError('Recovery has no real retained SD evidence')
-    final = root / 'final_results' / 'samples'
-    final.mkdir(parents=True, exist_ok=True)
     with (out/'ALL.SD.refined.init').open('w') as f:
         w = csv.DictWriter(f, schema, delimiter='\t', lineterminator='\n')
         w.writerows(r for rows in original.values() for r in rows)
@@ -75,7 +70,7 @@ def finalize_sample(cfg, sample, out):
     for k, rows in original.items():
         (a, b), reasons = assess(k)
         if not reasons:
-            kept[k] = rows
+            kept[k] = sd_overlap.deduplicate(rows)
         for members in core.groups(rows):
             c = core.candidate([n for r,n in members], .75)
             audits.append(dict(A=k[0], B=k[1], candidate=c, end1=a, end2=b,
@@ -96,7 +91,9 @@ def finalize_sample(cfg, sample, out):
                  region_SD_rows=str(len(kept.get(k, []))), refine_recovered_pair=str(k in changes))
     extra=['region_original_status','region_assessment','region_reason','region_SD_rows','refine_recovered_pair']
     writecsv(out/'completed.csv', fields+extra, states)
-    with (final/f'{sample}_SD.init').open('w') as f:
+    edges = sd_overlap.links(kept, states_by_key, cfg["parameters"]["overlap_flag_min_fraction"])
+    (out/'overlap.json').write_text(json.dumps(dict(edges=edges)))
+    with gzip.open(out/'retained.tsv.gz','wt') as f:
         from sd_positions import missing_rows
         writer = csv.DictWriter(f, schema + ['status'], delimiter='\t', lineterminator='\n', restval='.')
         writer.writeheader()
@@ -122,7 +119,6 @@ def readcsv_tsv(p):
 
 def matrix(cfg):
     root=Path(cfg['outdir']); dest=root/'final_results/matrix'; dest.mkdir(parents=True,exist_ok=True)
-    # Keep changes only: the full 917-sample matrix has over 100 million cells.
     states={}
     for s in cfg['samples']:
         with (root/'pairwise/samples'/f'{s}.completed.csv').open() as f:
@@ -138,12 +134,13 @@ def matrix(cfg):
                 if old!=new: updates[k]=(old,new)
         if baseline: raise ValueError('Missing completed cells')
         states[s]=updates
+    ids, counts = sd_overlap.cohort(root, cfg['samples'])
     excluded=set(cfg['reference_samples'])
     if not excluded <= set(cfg['samples']): raise ValueError('Reference columns absent from cohort')
     with (root/'pairwise/all_samples.anchor_status.csv').open(newline='') as f, (dest/'SD.with_AF.matrix').open('w',newline='') as af:
         rd=csv.reader(f); header=next(rd); samples=header[2:]
         if set(samples)!=set(states): raise ValueError('Cohort mismatch')
-        aw=csv.writer(af); aw.writerow(header+['AF'])
+        aw=csv.writer(af); aw.writerow(header+['AF','overlap_flag','overlap_group'])
         for row in rd:
             k=tuple(sorted(row[:2])); values=[]
             for s,old in zip(samples,row[2:]):
@@ -156,5 +153,6 @@ def matrix(cfg):
             cc=Counter(v for s,v in zip(samples,values) if s not in excluded)
             denominator=sum(cc[x] for x in ['PASS','FAIL','MERGED','DUP'])
             freq=format(cc['PASS']/denominator,'.12g') if denominator else '0'
-            aw.writerow(row[:2]+[LABELS[v] for v in values]+[freq])
+            aw.writerow(row[:2]+[LABELS[v] for v in values]+
+                        [freq, sd_overlap.flag(counts[k], len(samples)), ids.get(k,'.')])
     if any(states.values()): raise ValueError('Completed keys absent from base matrix')

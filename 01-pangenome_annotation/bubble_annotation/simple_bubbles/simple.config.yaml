@@ -1,0 +1,4 @@
+# Standalone input must be a completed graph_preparation output directory.
+shared_output_dir: preprocess
+output_dir: results/00_sim_bub
+var_size: 1000  # SDR boundary and final VCF and DUP threshold in bp

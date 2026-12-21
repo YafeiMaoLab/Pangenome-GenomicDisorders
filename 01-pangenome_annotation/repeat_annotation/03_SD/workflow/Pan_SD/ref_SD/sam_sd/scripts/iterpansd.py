@@ -21,11 +21,10 @@ from collections import defaultdict
 import subprocess
 from functools import reduce
 
-###################################
 
 
 
-def inte_rowsname(end,samndic): ###这个函数是把column进行合并
+def inte_rowsname(end,samndic):
 	merged_columns = []
 	temp_start, temp_end = None, None
 	temp_base = None
@@ -59,7 +58,7 @@ def inte_rowsname(end,samndic): ###这个函数是把column进行合并
 			end[nname] = end[mer[3]].apply(
 			lambda row: [x for x in row if pd.notna(x)], axis=1
 			)
-			for idx, row in enumerate(end.iterrows(), start=0): ###对合并后的列进行处理
+			for idx, row in enumerate(end.iterrows(), start=0):
 				if row[1][nname]!=[]:
 					if len(row[1][nname])==1:
 						end[nname].values[idx] = row[1][nname][0]
@@ -67,11 +66,10 @@ def inte_rowsname(end,samndic): ###这个函数是把column进行合并
 						print("test")
 						end[nname].values[idx]=reduce(lambda x, y: x + y, row[1][nname])
 			end[nname] = end[nname].apply(lambda x: None if x == [] else x)	
-			if nname in end.columns:  # 检查列是否存在
-				column = end.pop(nname)  # 将 'nname' 列移除
-				# end.drop(nname, axis=1, inplace=True)  # 删除已存在的列
-				end.insert(0, nname, column)  # 将列插入到最前面
-				end =end.drop(mer[3], axis=1)  # 删除名为 'col1' 和 'col2' 的两列
+			if nname in end.columns:
+				column = end.pop(nname)
+				end.insert(0, nname, column)
+				end =end.drop(mer[3], axis=1)
 				df_cleaned =end[end[nname].notna()]
 				samndic[nname]=pd.Series(df_cleaned[nname], index=df_cleaned.index).to_dict()
 	return end,samndic
@@ -81,8 +79,8 @@ def inte_rowsname(end,samndic): ###这个函数是把column进行合并
 
 
 def process_line2(line,uniqtup,samdic):
-	envpos = lmdb.open(workdir+'/db/'+sam+'/'+'segpos', create=False,readonly=True, lock=False)  # 10 GB
-	env = lmdb.open(workdir+'/seg_db', create=False,readonly=True, lock=False)  # 10 GB
+	envpos = lmdb.open(workdir+'/db/'+sam+'/'+'segpos', create=False,readonly=True, lock=False)
+	env = lmdb.open(workdir+'/seg_db', create=False,readonly=True, lock=False)
 	line_list=line.strip().split('\t',)
 	df = pd.DataFrame(columns=['SDregion', 'ps', 'pe',"pc","sim"])
 	df2 = pd.DataFrame(columns=['SDregion', 'Sample', 'Sim'])
@@ -111,9 +109,9 @@ def process_line2(line,uniqtup,samdic):
 	start_range=int(line_list[1])
 	end_range=int(line_list[2])
 	end['marked'] = np.where(
-	(end['start_pos'] < start_range) & (end['end_pos'] > end_range), 'Yes3',  # 同时满足两个条件
-	np.where(end['start_pos'] < start_range, 'Yes1',  # 仅小于 start_range
-	np.where(end['end_pos'] > end_range, 'Yes2', 'No'))  # 仅大于 end_range
+	(end['start_pos'] < start_range) & (end['end_pos'] > end_range), 'Yes3',
+	np.where(end['start_pos'] < start_range, 'Yes1',
+	np.where(end['end_pos'] > end_range, 'Yes2', 'No'))
 	)
 	end['newfa'] = end.apply(
 		lambda row: row['fa'][(start_range):min(end_range,row['fa_length'])]
@@ -146,7 +144,7 @@ def process_line2(line,uniqtup,samdic):
 			if rows_without_na_no.shape[0]!=0:
 				indices = rows_without_na_no.index.tolist()
 				mapped_values =pd.Series(indices).apply(lambda x: merged_dict[col].get(x))
-				multiple_lists_count = (mapped_values.apply(len) > 1).sum()  ##这些大于1的说明有多个node，就需要重新去算
+				multiple_lists_count = (mapped_values.apply(len) > 1).sum()
 				if multiple_lists_count>1:
 					print("no!!!!!")
 					print(col)
@@ -234,15 +232,13 @@ def process_line2(line,uniqtup,samdic):
 			ratio=(min(pe-ps,end_range-start_range))/(max(pe-ps,end_range-start_range))
 			filt=True
 			if ratio<=0.5:
-				# dbscan = DBSCAN(eps=(end_range-start_range), min_samples=1)
 				if first_two_columnsdf.shape[0]==1:
 					filt=True
 				else:
 					merout=bedmerge(first_two_columnsdf.iloc[:,0:2],line_list[0],sam)
-		 			#label=dbscan.fit_predict(first_two_columnsdf.iloc[:,0:2])
 					if len(merout)!=1:
 						clusterer = hdbscan.HDBSCAN(min_cluster_size=2, min_samples=1, cluster_selection_epsilon=(end_range-start_range)/2,core_dist_n_jobs=1)
-						first_two_columnsdf=bedmerge2(merout,clusterer,first_two_columnsdf) #label=clusterer.fit_predict(first_two_columnsdf.iloc[:,0:2])
+						first_two_columnsdf=bedmerge2(merout,clusterer,first_two_columnsdf)
 						label=first_two_columnsdf['cluster']
 						for lab in set(label):
 							x=first_two_columnsdf[first_two_columnsdf['cluster']==lab]
@@ -268,7 +264,7 @@ def process_line2(line,uniqtup,samdic):
 
 def get_nested_value_from_lmdb(db_path,key):
     with db_path.begin() as txn:
-        value = msgpack.unpackb(txn.get(key.encode('utf-8')),raw=False, strict_map_key=False,use_list=False)  # 外层键
+        value = msgpack.unpackb(txn.get(key.encode('utf-8')),raw=False, strict_map_key=False,use_list=False)
         return value
     
 
@@ -282,7 +278,7 @@ def bedmerge(mergebef,possd,sam):
 	input_file=possd+sam+".txt"
 	new_df.to_csv(input_file, sep='\t', index=False,header=False)
 	result = subprocess.run(
-		['bash', '-c', f'bedtools sort -i {input_file} | bedtools merge'],  # 使用管道
+		['bash', '-c', f'bedtools sort -i {input_file} | bedtools merge'],
 		stdout=subprocess.PIPE, 
 		stderr=subprocess.PIPE,
 		text=True
@@ -321,7 +317,7 @@ def multi(possd,end,col,start_range,end_range,sam,merdic):
 		merout=bedmerge(first_two_columnsdf.iloc[:,0:2],possd,sam)
 		if len(merout)!=1:
 			dbscan = DBSCAN(eps=(end_range-start_range), min_samples=1)
-			first_two_columnsdf=bedmerge2(merout,dbscan,first_two_columnsdf) #label=dbscan.fit_predict(first_two_columnsdf.iloc[:,0:2])
+			first_two_columnsdf=bedmerge2(merout,dbscan,first_two_columnsdf)
 		else:
 			first_two_columnsdf['cluster']=0
 		label=first_two_columnsdf['cluster']
@@ -403,7 +399,7 @@ def multi(possd,end,col,start_range,end_range,sam,merdic):
 				merout=bedmerge(result2.iloc[:,0:2],possd,sam)
 				if len(merout)!=1:
 					dbscan = DBSCAN(eps=(end_range-start_range), min_samples=1)
-					result2=bedmerge2(merout,dbscan,result2) #label=clusterer.fit_predict(first_two_columnsdf.iloc[:,0:2])
+					result2=bedmerge2(merout,dbscan,result2)
 					label1=result2['cluster']
 				else:
 					result2['cluster']=0
@@ -453,34 +449,27 @@ workdir=args.p
 
 
 
-# sam="C002-CHA-E02-Mat"
-# workdir="/home/jmhan/iterall"
-envfinaldic = lmdb.open(workdir+'/db/'+sam+'/'+'finaldb', create=False,readonly=True, lock=False)  # 请根据需求修改路径和大小
-envpos = lmdb.open(workdir+'/db/'+sam+'/'+'segpos', create=False,readonly=True, lock=False)  # 10 GB
-envori = lmdb.open(workdir+'/db/'+sam+'/'+'segori', create=False,readonly=True, lock=False)  # 10 GB
-env = lmdb.open(workdir+'/seg_db', create=False,readonly=True, lock=False)  # 10 GB
+envfinaldic = lmdb.open(workdir+'/db/'+sam+'/'+'finaldb', create=False,readonly=True, lock=False)
+envpos = lmdb.open(workdir+'/db/'+sam+'/'+'segpos', create=False,readonly=True, lock=False)
+envori = lmdb.open(workdir+'/db/'+sam+'/'+'segori', create=False,readonly=True, lock=False)
+env = lmdb.open(workdir+'/seg_db', create=False,readonly=True, lock=False)
     
-##分个组
 with open(win, 'r') as f:
 	lines = f.readlines()
 
 
 with envpos.begin() as txn:
-    cursor = txn.cursor()  # 获取数据库的游标
-    nodedic = {}  # 用来存储所有解包后的字典数据
+    cursor = txn.cursor()
+    nodedic = {}
     for key, value in cursor:
         unpacked_data = msgpack.unpackb(value)
-        nodedic[key.decode('utf-8')] = unpacked_data.keys()  # 将解包后的字典存储在 all_data 中，使用键作为字典的键
+        nodedic[key.decode('utf-8')] = unpacked_data.keys()
 
 
 path_sets = {sample: set(path) for sample, path in nodedic.items()}
 
 
-#bedtools  subtract -b /home/jmhan/pan-SD/acrocentric.region  -a <(less -S alldfe.txt |tr ":" "\t" |tr "-" "\t" |less -S) -A |less -S |awk '{print $1":"$2"-"$3"\t"$4"\t"$5"\t"$6}' |less -S >tessd.bed
-#bedtools  subtract -b acro.region  -a /dssg/home/acct-clsmyf/clsmyf-user1/pangenome/APG_seg/input.rev -A  >input.rev.delacro
 
-#"/home/jmhan/pangenome/WGSfea/allW/reproce.input"
-# inputpos="/home/jmhan/pangenome/WGSfea/allW/APG3allW/x"
 with open(inputpos, 'r') as f:
 	lines = f.readlines()
 
@@ -488,21 +477,18 @@ with open(inputpos, 'r') as f:
 indexed_lines = [f"{i}\t{line}" for i, line in enumerate(lines)]
 
 
-# for line in indexed_lines:
 def pro_intersect(chun):
 	reschun=[]
 	for line in chun:
 		line_list=line.strip().split('\t',)
 		my_list=[]
 		line_list=line.strip().split('\t',)
-		print(line_list[1]) #line=lines[38762]
+		print(line_list[1])
 		letters_to_find =[part for part in re.split(r'[<>]', line_list[4]) if part]
 		rilis=re.findall(r'[<>]', line_list[4])
 		setletters_to_find=set(letters_to_find)
 		samples_with_intersection = [sample for sample, path in path_sets.items() if setletters_to_find & path]
 		reschun.append([int(line_list[0]),samples_with_intersection])
-	# empty_df = pd.DataFrame()	
-	# empty_df.to_csv("/home/jmhan/iterall/test/"+str(line_list[0]), sep='\t', index=False)
 	return reschun
 
 
@@ -514,8 +500,8 @@ def chunked_data(iterable, chunk_size):
         yield chunk
 
 chunk_size=10000
-chunksline = list(chunked_data(indexed_lines, chunk_size))  # 创建数据块
-with Pool(processes=15) as pool:  # 设置并行核心数
+chunksline = list(chunked_data(indexed_lines, chunk_size))
+with Pool(processes=15) as pool:
 	results = pool.map(pro_intersect, chunksline)
 
 
@@ -526,8 +512,6 @@ for res in results:
 
 
 
-# with open("length_dict.json", "r") as f:
-#     fastalen_dict = next(ijson.items(f, '', use_float=True))  # 从根节点读取整个 JSON 对象
 
 
 testdf=pd.DataFrame(test)
@@ -545,7 +529,7 @@ del tuple_series
 
 processid = 1
 total = len(unique_items)
-all_results = []  # List to collect results from all uniqtups
+all_results = []
 items_greater_than_100 = set(unique_items_count[unique_items_count > 300].index)
 items_smaller_than_100 = set(unique_items_count[unique_items_count <= 50].index)
 filtered_set = set(unique_items_count[(unique_items_count > 50) & (unique_items_count <= 300)].index)
@@ -557,12 +541,12 @@ print(len(items_smaller_than_100))
 def process_chunk(uniqtup):
     print(uniqtup)
     global processid
-    print(f"Processing##########################################: {processid}/{total}")  # 打印当前进度
-    processid = processid + 1  # 更新进度
+    print(f"Processing##########################################: {processid}/{total}")
+    processid = processid + 1
     if uniqtup == ():
-        return []  # 如果当前元组为空，返回空列表
+        return []
     uniqtupdf = testdf[testdf['tuple'] == uniqtup]
-    sel = list(uniqtupdf[0])  # 获取需要处理的索引
+    sel = list(uniqtupdf[0])
     samdic = {}
     for tupfac in uniqtup:
         samdic[tupfac] = get_nested_value_from_lmdb(envfinaldic, tupfac)
@@ -570,40 +554,34 @@ def process_chunk(uniqtup):
     for line in [lines[i] for i in sel]:
         resnow=process_line2(line,uniqtup,samdic)
         results.append(resnow)
-    # empty_df = pd.DataFrame()
-    # random_code = ''.join(random.choices(string.ascii_letters + string.digits, k=20))
-    # empty_df.to_csv("/home/jmhan/iterall/test/"+str(random_code), sep='\t', index=False)
     return results
 
 
 
-with Pool(processes=20) as pool:  # 主进程中的并行
+with Pool(processes=20) as pool:
     all_results = pool.map(process_chunk, list(items_smaller_than_100))
 
 
-# my_list=[]
 df = pd.DataFrame(columns=['SDregion', 'ps', 'pe',"pc"])
 dff =  pd.DataFrame(columns=['SDregion', 'Sample', 'Sim'])
 for res in all_results:
 	for df1,my_list1,df2 in res:
-		# my_list.append(my_list1)
 		df = pd.concat([df, df1], ignore_index=True)
 		dff = pd.concat([dff, df2], ignore_index=True)
 
 
-with Pool(processes=20) as pool:  # 主进程中的并行
+with Pool(processes=20) as pool:
     all_results = pool.map(process_chunk, list(filtered_set))
 
 for res in all_results:
 	for df1,my_list1,df2 in res:
-		# my_list.append(my_list1)
 		df = pd.concat([df, df1], ignore_index=True)
 		dff = pd.concat([dff, df2], ignore_index=True)
 
 import functools
-all_results = []  # List to collect results from all uniqtups
+all_results = []
 for uniqtup in items_greater_than_100:
-    print(f"Processing##########################################: xx/{total}")  # 打印当前进度
+    print(f"Processing##########################################: xx/{total}")
     if uniqtup == ():
         continue
     uniqtupdf = testdf[testdf['tuple'] == uniqtup]
@@ -612,32 +590,20 @@ for uniqtup in items_greater_than_100:
     for tupfac in uniqtup:
         samdic[tupfac]=get_nested_value_from_lmdb(envfinaldic,tupfac)
     partial_process_line2 = functools.partial(process_line2, uniqtup=uniqtup, samdic=samdic)
-    with Pool(processes=15) as pool:  # 设置并行核心数
+    with Pool(processes=15) as pool:
         results = pool.map(partial_process_line2, [lines[i] for i in sel])
     all_results.extend(results)
-        # processid=processid+1
-        # empty_df = pd.DataFrame()
-        # random_code = ''.join(random.choices(string.ascii_letters + string.digits, k=20))
-        # empty_df.to_csv("/home/jmhan/iterall/test/"+str(random_code), sep='\t', index=False)
-
-# time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
 
 
 
-###注意一下这里的ps 和pe指的是原先的path（最初始的W那个path）对应下的坐标 所以只看最开始的就好啦
-#### eg:merged_dict[X_chr1_157181305_224264158_rows_3580432_to_5352659']['4190468']
-#### ((3580432, 3580432, 'C002-CHA-E02-Mat_0_C002-CHA-E02_Mat_chr1_157181305_224264158_3580432', 'C002-CHA-E02-Mat_0_C002-CHA-E02_Mat_chr1_157181305_224264158', '>'),)
-#### merged_dict['C002-CHA-E02-Mat_0_C002-CHA-E02_Mat_chr1_157181305_224264158_rows_3580432_to_5352659']['4267147']
-#### ((5352590, 5352659, 'C002-CHA-E02-Mat_0_C002-CHA-E02_Mat_chr1_157181305_224264158_5352590', 'C002-CHA-E02-Mat_0_C002-CHA-E02_Mat_chr1_157181305_224264158', '>'),)
+
 
 for df1,my_list1,df2 in all_results:
     df = pd.concat([df, df1], ignore_index=True)
     dff = pd.concat([dff, df2], ignore_index=True)
 
-#"can_sd.corregion.bed"
 df.to_csv(outputfile, sep='\t', index=False)
 dff.to_csv(outputfile1, sep='\t', index=False)
-# my_list = [item for item in my_list if item != []]
 
 
 

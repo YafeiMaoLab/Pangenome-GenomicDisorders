@@ -1,0 +1,218 @@
+"""graph calls before assembly refinement."""
+import json
+import re
+from pathlib import Path
+
+S = str(Path(workflow.basedir).resolve() / "scripts")
+root = Path(config["shared_output_dir"]).resolve()
+out = str(Path(config["output_dir"]).resolve())
+manifest = str(root / "graph_preprocess.json")
+snapshot = str(root / "preprocess/raw_config.json")
+raw = json.loads(Path(manifest).read_text())["raw_inputs"]
+cfg = json.loads(Path(snapshot).read_text())
+rows = cfg["samples"]
+reference, = [r for r in rows if r["role"] == "reference"]
+samples = [r["sample"] for r in rows if r["role"] == "sample"]
+chroms = [r["chrom"] for r in cfg["chromosomes"] if re.fullmatch(r"chr([1-9]|1[0-9]|2[0-2])", r["chrom"])]
+if not samples or not chroms or len(samples) != len(set(samples)):
+    raise ValueError("Expected distinct non-reference haplotypes and at least one chr1..chr22")
+def setting(key, fallback):
+    value = config.get(key) or (raw.get(fallback) if fallback else None)
+    if not value:
+        raise ValueError("Missing simple bubble input: " + key)
+    return str(Path(value).resolve())
+fa = setting("assembly_fasta_dir", "assembly_fasta_dir")
+mask_file = config.get("satellite_bed") or raw.get("mask") or cfg.get("raw_inputs", {}).get("mask")
+scratch = out + "/.simple_bubbles_work"
+sat = scratch + "/mask.bed"
+label = config.get("cohort") or cfg.get("dataset") or "cohort"
+if not re.fullmatch(r"[A-Za-z0-9_.-]+", label):
+    raise ValueError("Invalid cohort ID")
+if "min_size" in config:
+    raise ValueError("Replace min_size with var_size (default 1000 bp). The pre-merge threshold is half of var_size.")
+var_size = config.get("var_size", 1000)
+if type(var_size) is not int or var_size < 2:
+    raise ValueError("var_size must be an integer of at least 2 bp")
+min_copies = 2
+if config.get("dup_min_copies", 2) != 2:
+    raise ValueError("DUP requires two independent copies. Remove the old dup_min_copies override.")
+
+# Accept older templates only when their values agree with the fixed rules.
+for key, fixed in {"dup_min_coverage": 0.80, "dup_min_identity": 0.90,
+                   "dup_shared_dist": 500, "dup_min_recip_overlap": 0.50}.items():
+    if key in config and config[key] != fixed:
+        raise ValueError(f"{key} is fixed at {fixed}. Remove the old override.")
+ref = scratch + "/reference.fa"
+batch = scratch + "/haplotypes/{sample}"
+calls = batch + "/{batch}/variants.vcf"
+combined = batch + "/combined"
+gt = combined + "/genotyped.vcf.gz"
+population = scratch + "/population"
+vcf = population + "/size_filtered.vcf.gz"
+final = population + "/combined"
+batches = ["large", "small"]
+wildcard_constraints:
+    sample="|".join(map(re.escape, samples)),
+    batch="|".join(batches)
+
+sdr = population + "/sdr"
+dup = population + "/dup/dup"
+dup_outputs = expand(dup + ".{suffix}", suffix=[
+    "matrix.tsv", "details.tsv", "samples.bed",
+    "filtered.tsv", "refined.tsv", "unresolved.tsv"
+])
+sdr_products = expand(sdr + "/{name}", name=[
+    "merged.vcf.gz", "merged.frequency_pass.vcf.gz", "summary.json", "COMPLETE",
+    "provenance.json", "members.tsv.gz", "clusters.tsv", "input_records.tsv.gz"
+])
+
+products = [f.replace(sdr + "/",final + "/",1) for f in sdr_products] + [final + "/merged.vcf.gz.tbi"]
+
+result = out + "/final_results/merged.vcf.gz"
+marker = Path(scratch) / ".owned"
+validated = Path(scratch) / ".validated"
+
+onstart:
+    folder = Path(scratch)
+    if folder.is_symlink() or (folder.exists() and not marker.is_file()):
+        raise ValueError(f"Unrecognized work directory: {folder}")
+    folder.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    validated.unlink(missing_ok=True)
+
+onsuccess:
+    import shutil
+    if marker.is_file() and (validated.is_file() or set(Path(scratch).iterdir()) == {marker}):
+        shutil.rmtree(scratch)
+
+rule all:
+    input: result
+
+rule reference_fasta:
+    input:
+        fasta=fa + "/" + reference["sample"] + ".fa",
+        script=S + "/normalize_reference_headers.py", meta=[manifest,snapshot]
+    output: ref, ref + ".fai"
+    params: prefix=reference["genome"] + "#" + str(reference["haplotype"]) + "#"
+    shell:
+        "python {input.script:q} {input.fasta:q} {params.prefix:q} {output[0]:q} && samtools faidx {output[0]:q}"
+
+rule shared_mask:
+    input:
+        source=[str(Path(mask_file).resolve())] if mask_file else [],
+        metadata=[manifest,snapshot]
+    output: sat
+    params:
+        prefix=reference["genome"] + "#" + str(reference["haplotype"]) + "#"
+    run:
+        import gzip
+        with open(output[0], "w") as dst:
+            if input.source:
+                path = input.source[0]
+                opener = gzip.open if path.endswith(".gz") else open
+                with opener(path, "rt") as src:
+                    for line in src:
+                        if not line.strip() or line.startswith(("#","track ","browser ")):
+                            continue
+                        fields = line.split()
+                        chrom = fields[0].removeprefix(params.prefix)
+                        if chrom in chroms:
+                            start, end = int(fields[1]), int(fields[2])
+                            if start < 0 or end <= start:
+                                raise ValueError(f"Invalid mask interval in {path}: {line}")
+                            print(chrom,start,end,sep="\t",file=dst)
+
+rule sdr_wave:
+    input:
+        ref=ref, fai=ref + ".fai",
+        query=fa + "/{sample}.fa", index=fa + "/{sample}.fa.fai",
+        dup=str(root / "dup/{sample}.all_dup_regions.tsv"), sat=sat,
+        beds=expand(str(root / "anchor_by_sample/{{sample}}/{chrom}.bed"), chrom=chroms),
+        script=S + "/process_sdr_batch.sh",
+        code=expand(S + "/{name}.py", name=["detect_large_sdr","detect_small_sdr","sdr_to_vcf","filter_sdr_size","transform_inversions"])
+    output: calls
+    params: folder=batch + "/{batch}", var_size=var_size
+    log: scratch + "/logs/{sample}/{batch}.log"
+    shell:
+        "cd {params.folder:q} && bash {input.script:q} {wildcards.batch:q} {input.ref:q} {input.query:q} {input.dup:q} {input.sat:q} {params.var_size} {input.beds:q} > {log:q} 2>&1"
+
+rule combine_batches:
+    input:
+        vcfs=expand(calls, sample="{sample}", batch=batches), script=S + "/combine_sdr_batches.sh"
+    output: gt, gt + ".tbi"
+    params: folder=combined
+    shell: "cd {params.folder:q} && bash {input.script:q} {wildcards.sample:q} {input.vcfs:q}"
+
+rule merge_haplotypes:
+    input:
+        ref=ref, index=ref + ".fai", vcfs=expand(gt,sample=samples),
+        indices=expand(gt + ".tbi",sample=samples), script=S + "/merge_haplotype_vcfs.sh"
+    output: vcf, vcf + ".tbi"
+    params: folder=population, minimum=var_size // 2
+    shell: "cd {params.folder:q} && bash {input.script:q} {input.ref:q} {params.minimum} {input.vcfs:q}"
+
+rule collapse_population:
+    input:
+        vcf=vcf, index=vcf + ".tbi", ref=ref, fai=ref + ".fai",
+        script=S + "/cluster_sdr_variants.py"
+    output: sdr_products
+    params: folder=sdr, label=label
+    shell:
+        r"""
+        stage=$(mktemp -d {params.folder:q}/.merge.XXXXXXXX)
+        python {input.script:q} -i {input.vcf:q} -r {input.ref:q} -o "$stage" \
+            --cohort {params.label:q} --refdist 1000 --distance-fraction 0.1 \
+            --pctsize 0.5 --pctseq 0.75 --small-side-tolerance 50 --min-af 0 --threads {threads}
+        for target in {output:q}; do mv "$stage/$(basename "$target")" "$target"; done
+        rmdir "$stage"
+        """
+
+rule collect_dup:
+    input:
+        snapshot=snapshot, script=S + "/collect_dup_candidates.py",
+        tables=expand(str(root / "dup/{sample}.all_dup_regions.tsv"), sample=samples),
+        indices=expand(fa + "/{sample}.fa.fai", sample=samples)
+    output: dup + ".inputs.tsv", dup + ".mapping.tsv"
+    params: fasta=fa
+    shell:
+        "python {input.script:q} {input.snapshot:q} {params.fasta:q} {output:q} {input.tables:q}"
+
+rule realign_merge_dup:
+    input:
+        table=rules.collect_dup.output[0], mapping=rules.collect_dup.output[1],
+        script=S + "/pandup.py", ref=ref, fai=ref + ".fai",
+        fasta=expand(fa + "/{sample}.fa", sample=samples)
+    output: dup_outputs
+    params:
+        fasta=fa, prefix=dup, minimum=var_size // 2, copies=min_copies
+    log: scratch + "/logs/pandup.log"
+    shell:
+        "python {input.script:q} {input.table:q} {params.fasta:q} {input.mapping:q} {input.ref:q} {params.prefix:q} {threads} {params.minimum} {params.copies} > {log:q} 2>&1"
+
+rule final_vcf:
+    input:
+        records=sdr_products, matrix=dup + ".matrix.tsv", detail=dup + ".details.tsv",
+        ref=ref, fai=ref + ".fai", script=S + "/combine_sdr_dup_vcf.py"
+    output: products
+    params: source=sdr, folder=final
+    shell:
+        r"""
+        for table in provenance.json members.tsv.gz clusters.tsv input_records.tsv.gz; do
+            cp {params.source:q}/"$table" {params.folder:q}/"$table"
+        done
+        python {input.script:q} {params.source:q} {input.matrix:q} {input.detail:q} {input.ref:q} {params.folder:q}
+        """
+
+rule export_final_vcf:
+    input: products + dup_outputs
+    output: result
+    params: checked=str(validated), var_size=var_size
+    shell:
+        r"""
+        bcftools view --no-version -Oz -o {output:q} \
+            -i '(ALT="<DUP>" && INFO/DUPSPAN>{params.var_size}) || (ALT!="<DUP>" && (strlen(REF)>{params.var_size} || strlen(ALT)>{params.var_size}))' \
+            {input[0]:q}
+        bgzip -t {output:q}
+        bcftools view -Ou {output:q} > /dev/null
+        touch {params.checked:q}
+        """

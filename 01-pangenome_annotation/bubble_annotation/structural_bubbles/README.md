@@ -5,28 +5,24 @@ This workflow identifies and annotates structurally complex bubbles in pangenome
 
 ## 1. Installation
 
-Use the `kkaab/com_decom` image, as in [graph preparation](../../graph_preparation/README.md#environment).
+Use the `kkaab/com_decom:v1.0.5` image, as in [graph preparation](../../graph_preparation/README.md#environment).
 
 ```bash
-docker pull kkaab/com_decom:latest
+docker pull kkaab/com_decom:v1.0.5
 docker run --rm -it \
   -v /path/to/Pangenome-GenomicDisorders:/work \
-  -w /work/01-pangenome_annotation/bubble_annotation/structural_bubbles \
-  kkaab/com_decom:latest bash
-
-# Inside the container:
-source /opt/conda/etc/profile.d/conda.sh
-conda activate com_decom
+  -w /work/01_pangenome_annotation/bubble_annotation/structural_bubbles \
+  kkaab/com_decom:v1.0.5 
 ```
 
 Alternatively, use Singularity.
 
 ## 2. Configuration and run
 
-Edit [bub.config.yaml](bub.config.yaml) to set the preprocessing configuration, output directory, and window parameters:
+Complete [Graph Preparation](../../graph_preparation/README.md#usage) first. In [bub.config.yaml](bub.config.yaml), set `shared_preprocess` to the output directory from that step.
 
 ```yaml
-shared_preprocess_config: ../../graph_preparation/config.example.yaml
+shared_preprocess: /path/to/shared_results
 output_dir: results/00_bub
 parameters:
   window_size: 1000
@@ -38,21 +34,6 @@ Run the workflow:
 ```bash
 snakemake -s Snakefile --configfile bub.config.yaml --cores 8 --rerun-incomplete
 ```
-
-This command runs preprocessing as needed, window generation, and downstream bubble annotation together.
-
-To reuse completed preprocessing results, replace this line in `bub.config.yaml`:
-
-```yaml
-shared_preprocess_config: ../../graph_preparation/config.example.yaml
-```
-
-with the preprocessing output directory:
-
-```yaml
-shared_preprocess: /path/to/shared_results
-```
-
 
 ## 3. Parameters
 
@@ -89,6 +70,10 @@ threads:
 | `threads.*` | Threads allocated to each workflow stage; default: 1 |
 
 
+### Intermediate files
+
+Set `keep_core_intermediates: true` at the top level of the YAML to retain region coordinates and block summaries by chromosome for each active branch under `core_intermediates/`. The default is `false`. 
+
 ## 4. Outputs
 
 Example outputs are provided in [`examples/output/`](examples/output/): [indices.tsv](examples/output/indices.tsv) and [HPRC2_chr7_chr10_haplotypes20.complex](examples/output/HPRC2_chr7_chr10_haplotypes20.complex).
@@ -109,4 +94,3 @@ Columns in `indices.tsv` (in file order):
 | `blocks` | Block count: number of homologous blocks |
 | `sample_ratio` | Sample support: supporting haplotype count divided by the sample denominator |
 | `length_ratio` | Annotation completeness: proportion of sequence length retained in the block annotation |
-

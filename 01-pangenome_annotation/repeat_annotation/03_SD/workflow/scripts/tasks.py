@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Independent screening/direct-repeat annotation. Never changes production SD or matrix."""
 import argparse,csv,gzip,json,os,subprocess,sys,time
 from pathlib import Path
 from collections import defaultdict,Counter

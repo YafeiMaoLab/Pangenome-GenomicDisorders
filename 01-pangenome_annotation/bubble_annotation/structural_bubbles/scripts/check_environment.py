@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Check configured Python modules, external tools and R dplyr without modifying an environment."""
 import argparse
 import json
 import os
@@ -10,7 +9,7 @@ import sys
 import yaml
 from configuration import load_config
 
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--config',required=True);a=p.parse_args()
+p=argparse.ArgumentParser(description='Check workflow dependencies.');p.add_argument('--config',required=True);a=p.parse_args()
 f=Path(a.config).resolve()
 try: cfg=load_config(yaml.safe_load(f.read_text()),f.parent,Path(__file__).resolve().parents[1])
 except (OSError,ValueError) as error:p.exit(2,str(error)+'\n')
@@ -24,8 +23,6 @@ try:
     python_modules=json.loads(result.stdout)
 except (OSError,subprocess.CalledProcessError,json.JSONDecodeError) as error:p.exit(2,'Configured Python could not be checked: '+str(error)+'\n')
 tools={name:shutil.which(command,path=env['PATH']) for name,command in dict(gfabase=cfg['execution']['gfabase'],Rscript=cfg['execution']['Rscript'],bedtools='bedtools',bash='bash',awk='awk',sort='sort',less='less').items()}
-if cfg['input_mode']=='raw':
-    tools['bcftools']=shutil.which(cfg['execution']['bcftools'],path=env['PATH'])
 r_ok=False
 if tools['Rscript']:
     r=subprocess.run([tools['Rscript'],'-e','suppressPackageStartupMessages(library(dplyr))'],env=env,text=True,capture_output=True)

@@ -9,7 +9,6 @@ parser.add_argument('--scp', help='R script')
 args = parser.parse_args()
 
 
-# file_path = '/home/jmhan/project/APG/github_final/PanSD_endtest/run/03_nonref/02_ITER/2_SD_GENE/tranall.uniq'
 file_path=args.pair
 pepair=pd.read_csv(file_path,sep="\t",header=None)
 pepair.columns=['A', 'B']
@@ -31,7 +30,6 @@ allp1=pd.merge(pepair,allpair1, how='left', on=["A","B"]).drop_duplicates()
 allp1.columns=["chr1_init","chr2_init","chr1_source","chr1_init.sim","chr2_source","chr2_init.sim"]
 duplicate_mask = allp1.duplicated(subset=['chr1_init', 'chr2_init'], keep=False)
 
-# 然后修改这些重复行的sim列
 allp1.loc[duplicate_mask, 'chr2_init.sim'] = '.'
 allp1.loc[duplicate_mask, 'chr1_init.sim'] = '.'
 allp1.loc[duplicate_mask, 'chr1_source'] = '.'
@@ -39,7 +37,6 @@ allp1.loc[duplicate_mask, 'chr2_source'] = '.'
 
 allp1=allp1.drop_duplicates()
 
-###去重
 file_size = os.path.getsize(sam+".eebed.rev.out")
 
 if file_size == 0:

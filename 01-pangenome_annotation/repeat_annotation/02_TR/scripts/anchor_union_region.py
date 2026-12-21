@@ -1,13 +1,7 @@
-"""Node-supported initial regions; unrelated paths remain distinct."""
 from collections import defaultdict
 from bisect import bisect_left, bisect_right
 
 def select_call(hits):
-    """Use the maximum CN only within one mutually overlapping target.
-
-    Entries are (contig, BED start, BED end, CN, payload). Disjoint hits
-    cannot resolve each other by copy number alone.
-    """
     if not hits or len({h[0] for h in hits}) != 1:
         return None
     if max(h[1] for h in hits) >= min(h[2] for h in hits):
@@ -15,14 +9,12 @@ def select_call(hits):
     return min(hits, key=lambda h: (-float(h[3]), h[1], h[2]))[4]
 
 
-# Distances and node labels follow source coordinates, even on reverse paths.
 ANCHOR_FIELDS = ('anchor_mode','source_left_node','source_right_node',
                  'left_distance_bp','right_distance_bp')
 DIRECT = ('direct','.','.','.','.')
 
 
 class SharedIndex:
-    """Shared nodes intersecting the source TR on one path."""
     def __init__(self, records):
         self.groups = []
         groups = defaultdict(list)
@@ -30,7 +22,6 @@ class SharedIndex:
             groups[r[3],r[6]].append(r)
         for group in groups.values():
             group.sort(key=lambda r:r[1])
-            # A unique source graph node has one non-overlapping interval.
             self.groups.append((group,[r[1] for r in group],[r[2] for r in group]))
 
     def overlapping(self, start, end):
@@ -41,7 +32,6 @@ class SharedIndex:
 
 
 def node_regions(records, start, end, *, max_gap=100000, details=False):
-    """Project only bases shared inside the half-open source TR interval."""
     groups = defaultdict(list)
     for r in set(records):
         if r[1] < end and r[2] > start:
@@ -79,8 +69,6 @@ def ins_region(locus,source,paths):
     records=[];audit=[]
     for path,target in paths.items():
         for node,hits in source.items():
-            # A source node occurring more than once cannot assign a unique
-            # source phase. Target repeats are retained as separate hits.
             if len(hits)!=1:continue
             a=next(iter(hits))
             for b in target.get(node,()):

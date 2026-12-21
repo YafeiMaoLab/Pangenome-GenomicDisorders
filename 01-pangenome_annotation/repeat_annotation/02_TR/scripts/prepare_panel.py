@@ -1,4 +1,3 @@
-"""Build per-sample graph coverage BEDs and supplement a panel manifest."""
 import argparse
 from collections import defaultdict
 import csv
@@ -12,7 +11,7 @@ def read(path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Build per-sample graph coverage BEDs and supplement a panel manifest.')
     for name in ("paths", "panel", "out"):
         parser.add_argument("--" + name, required=True, type=Path)
     args = parser.parse_args()

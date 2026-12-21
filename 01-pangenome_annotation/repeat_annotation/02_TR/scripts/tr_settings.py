@@ -1,4 +1,3 @@
-"""Resolve TR inputs from a completed graph preparation run."""
 import json
 from pathlib import Path
 
@@ -61,11 +60,11 @@ def resolve_settings(config, config_dir):
 
 
 def tr_parameters(config):
-    from legacy.tr_motif import DEFAULT_MOTIF, DEFAULT_TRF
+    from repeat_counting.tr_motif import DEFAULT_MOTIF, DEFAULT_TRF
 
     defaults = dict(
         motif=DEFAULT_MOTIF, trf=DEFAULT_TRF,
-        overlap=dict(min_fraction=0.5),
+        overlap=dict(min_fraction=0.5, require_cn_order=True, overlap_flag_min_fraction=0.5),
         parallel=dict(chrom_parallel=2, ref_threads=20, candidate_threads=8,
                       motif_threads=4, sample_parallel=8, sample_threads=1,
                       batch_size=config.get("batch_size", 5)),
@@ -80,8 +79,10 @@ def tr_parameters(config):
             raise ValueError(f"Invalid tr_parameters.{section}. Valid keys: {', '.join(base)}")
         result[section] = {**base, **values}
         for key, v in result[section].items():
-            if key in ("max_edit_ratio",
-                         "gap_tolerance", "min_fraction"):
+            if key == "require_cn_order":
+                valid = isinstance(v, bool)
+            elif key in ("max_edit_ratio",
+                         "gap_tolerance", "min_fraction", "overlap_flag_min_fraction"):
                 valid = type(v) in (int, float) and 0 <= v <= 1
             else:
                 valid = type(v) is int and v > 0
@@ -101,7 +102,6 @@ def tr_parameters(config):
 
 
 def account_single_job(scheduler):
-    """Snakemake 9.13.5 can return a single ready job before debiting resources."""
     from snakemake import __version__
     if __version__ != "9.13.5" or scheduler is None:
         return
@@ -111,7 +111,6 @@ def account_single_job(scheduler):
         available = scheduler.resources["_cores"]
         selected = select(jobs)
         if len(jobs) == 1 and selected and scheduler.resources["_cores"] == available:
-            # Only this workflow's scheduler instance. Avoid double charging patched builds.
             scheduler.update_available_resources(selected)
         return selected
 

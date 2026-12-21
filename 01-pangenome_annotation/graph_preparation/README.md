@@ -63,7 +63,7 @@ cp "$PREP_DIR/config.example.yaml" /path/to/run_directory/config.yaml
 cd /path/to/run_directory
 ```
 
-Edit `config.yaml` before running. Set `output_dir` to a subdirectory of this run directory. Input paths are resolved relative to `config.yaml`, so update them after copying; absolute paths are recommended. For the supplied example:
+Edit `config.yaml` before running. Set `output_dir` to a subdirectory of this run directory. For the supplied example:
 
 ```yaml
 dataset: HPRC2_chr7_chr10_haplotypes20
@@ -98,30 +98,23 @@ inputs:
 
 ### Environment
 
-Use the `kkaab/com_decom` Docker image. Mount the repository and enter the container:
+Use the `kkaab/com_decom:v1.0.5` Docker image. Mount the repository and enter the container:
 
 ```bash
-docker pull kkaab/com_decom:latest
+docker pull kkaab/com_decom:v1.0.5
 docker run --rm -it \
   -v /path/to/Pangenome-GenomicDisorders:/work \
-  -w /work/01-pangenome_annotation/graph_preparation \
-  kkaab/com_decom:latest bash
-
-# Inside the container:
-source /opt/conda/etc/profile.d/conda.sh
-conda activate com_decom
+  -w /work/01_pangenome_annotation/graph_preparation \
+  kkaab/com_decom:v1.0.5
 ```
 
-Docker image can be used through Singularity:
+The Docker command above starts Bash with `com_decom` active.
+
+Alternatively, use Singularity:
 
 ```bash
-singularity pull com_decom.sif docker://kkaab/com_decom:latest
+singularity pull com_decom.sif docker://kkaab/com_decom:v1.0.5
 singularity shell --bind /path/to/Pangenome-GenomicDisorders:/work com_decom.sif
-
-# Inside the container:
-source /opt/conda/etc/profile.d/conda.sh
-conda activate com_decom
-cd /work/01-pangenome_annotation/graph_preparation
 ```
 
 #### Additional databases for TE and SD
@@ -150,10 +143,10 @@ For SD, download the k-mer database into your mounted project directory:
 ```bash
 mkdir -p /work/SD_inter
 wget -O /work/SD_inter/inter_seg_kmer.pkl \
-  https://synplotter.sjtu.edu.cn/disk2/COMPLEX/com_analysis/inter_kmer_DB/inter_seg_kmer.pkl
+  https://synplotter.sjtu.edu.cn/complex_regions/data/inter_seg_kmer.pkl
 ```
 
-Set `discovery.similarity.kmer_db_dir` to `/work/SD_inter` in the SD configuration.
+Set `inputs.sd_kmer_db` to `/work/SD_inter/inter_seg_kmer.pkl` in the preprocessing configuration. 
 
 ### Run
 

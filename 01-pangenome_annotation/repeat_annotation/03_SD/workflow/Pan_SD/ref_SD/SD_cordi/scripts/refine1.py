@@ -11,7 +11,6 @@ parser.add_argument('--o', help='output file')
 parser.add_argument('--fa', help='REF fasta')
 parser.add_argument('--aligner', required=True)
 args = parser.parse_args()
-#FA="/dssg/home/acct-clsmyf/clsmyf-user1/data/chm13v2.0.fa"
 FA=args.fa
 
 def cal_iden(data):
@@ -44,12 +43,8 @@ def cal_iden(data):
 	return iden,alignlen,matchindel,m,mis,refs,refe,ques,quee,ori
 
 
-#df = pd.read_csv(,sep=",",header=None,keep_default_na=False,na_values=[])
-# with open("end.txt", 'r') as f:
-# 	lines = f.readlines()
 
 
-### try一下模拟退火-------------------------------------------------try start
 import subprocess
 import random
 import math
@@ -74,6 +69,7 @@ with open(args.i, 'r') as f:
 	lines = f.readlines()
 
 
+rng = random.Random(42)
 kkk=0
 output_file=[]
 output_id=[]
@@ -90,7 +86,7 @@ with open(args.o, 'w') as f:
 		step_listnew=step_list[step_list.index(max([x for x in step_list if x <= target_value])):]
 		step_listnew.reverse()
 		for step in range(len(step_listnew)-1):
-			exten=random.randint(step_listnew[step],step_listnew[step+1])
+			exten=rng.randint(step_listnew[step],step_listnew[step+1])
 			allsituation=[[-exten,0,0,0],[-exten,+exten,0,0],[0,+exten,0,0],[+exten,0,0,0],[0,-exten,0,0],[+exten,-exten,0,0],
 						  [0,0,-exten,0],[0,0,-exten,+exten],[0,0,+exten,0],[0,0,+exten,0],[0,0,0,-exten],[0,0,+exten,-exten],
 			              [-exten,0,-exten,0],[-exten,+exten,-exten,+exten],[0,+exten,0,+exten],[+exten,0,+exten,0],[0,-exten,0,-exten],[+exten,-exten,+exten,-exten]]

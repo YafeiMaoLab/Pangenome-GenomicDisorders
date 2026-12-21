@@ -1,4 +1,3 @@
-"""Label score passes by best hit and fallback calls by retained comparison edges."""
 import argparse
 import csv
 import gzip
@@ -14,7 +13,6 @@ def read_tsv(path):
 
 
 def overlap_labels(nonref, sample_prefix):
-    """Read historical catalogue exclusions once, excluding rejected overlaps."""
     result = defaultdict(lambda: defaultdict(set))
     catalogue = nonref / 'catalogue'
     excluded = {(r['sample'], r['contig'], r['ID'])
@@ -29,7 +27,6 @@ def overlap_labels(nonref, sample_prefix):
 
 
 def fallback_labels(sample, ref_dir, refined, ref_ids, overlaps, missing, matrix, sample_prefix):
-    """Describe unassigned groups without promoting them to decision evidence."""
     labels = defaultdict(set)
     for r in read_tsv(ref_dir / 'ref_related_ids.tsv'):
         key = (r['contig'], r['sample_te_id'])
@@ -87,7 +84,6 @@ def label(spec_path, matrix_path, output_dir):
             rows = [line.rstrip('\n').split('\t') for line in stream if line.strip()]
         if any(len(row) != 12 for row in rows):
             raise ValueError('Expected 12-column sample annotation: ' + str(source))
-        # Older supplemented BEDs retained the reference length after projection.
         if not is_ref:
             for row in rows:
                 if row[10] == 'REF':
@@ -190,13 +186,11 @@ def label(spec_path, matrix_path, output_dir):
         else:
             decision_links(parent / sample / 'decision_evidence', reference=True)
         decision_links(nonref / 'annotation_check' / job)
-        # A retained supplement may predate the SAMPLE public ID prefix.
         with (source.parent / 'projections.tsv').open() as src, (output_dir / (sample + '.projections.tsv')).open('w') as dst:
             for line in src:
                 if sample_prefix == 'SAMPLE::':
                     line = line.replace('NONREF::', 'SAMPLE::').replace('NONREF_OVERLAP', 'SAMPLE_OVERLAP').replace('NONREF_TRANSFER', 'SAMPLE_TRANSFER')
                 dst.write(line)
-        # Catalogue membership alone does not establish a sample call.
         with gzip.open(output_dir / (sample + '.sources.tsv.gz'), 'wt', newline='') as stream:
             writer = csv.writer(stream, delimiter='\t')
             writer.writerow(['matrix_ID', 'contig', 'sample_TE_ID', 'final_value'])
@@ -234,6 +228,8 @@ def label(spec_path, matrix_path, output_dir):
                     if not labels:
                         continue
                     row = row[:9] + [row[11]]
+                if not is_ref:
+                    row = row[:10] + row[11:]
                 stream.write('\t'.join(row + [';'.join(labels) if labels else '.']) + '\n')
         temporary.replace(output_dir / (sample + '.bed'))
         assigned = set().union(*links.values()) if links else set()

@@ -1,4 +1,3 @@
-"""SD-owned reference windows; keep the original legacy output layout."""
 from generate_windows import generate_windows
 from bubble_preprocess import write_windows
 

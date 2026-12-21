@@ -1,11 +1,10 @@
-"""Split line-oriented candidates into the exact ordered outputs of a rule."""
 import argparse
 from itertools import islice
 from pathlib import Path
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Split line-oriented candidates into the exact ordered outputs of a rule.')
     parser.add_argument("source", type=Path)
     parser.add_argument("outputs", type=Path, nargs="+")
     args = parser.parse_args()

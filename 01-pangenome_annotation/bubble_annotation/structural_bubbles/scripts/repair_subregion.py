@@ -31,20 +31,18 @@ parser.add_argument('--base', help='the threads')
 parser.add_argument('--sam', help='the threads')
 
 args = parser.parse_args()
-gfa_path = args.gfa ## "/home/jmhan/project/APG_v1/run_decom/run/02_index_construction/del2.bub/my.gfab"
+gfa_path = args.gfa
 base_dir=args.base
 sam_list_file=args.sam
 
 
-pos = pd.read_csv(args.refnode, sep='\t', header=None) ##"args.refnode  "/home/jmhan/project/APG_v1/run_decom/run/01_preproc/spli_reg/chr13.posCHM.txt"
+pos = pd.read_csv(args.refnode, sep='\t', header=None)
 pos[3]=pos[3].astype(str)
 start_dict = dict(zip(pos[3], pos[1]))
 end_dict = dict(zip(pos[3], pos[2]))
 
 
 subpath="insam"
-# subpath="/home/jmhan/project/HPRC_v2/run_decom/run/01_preproc/Wpath/HG02015_1.W"
-# subpath="/home/jmhan/COMPLEXFEATURE/09_bubble_only/01_GFA/chr1/chr1:1-2000000.path"
 if (not os.path.exists("Sregional.node")) or os.path.getsize("Sregional.node") == 0:
     open("path.txt", 'w').close()
     sys.exit(0)
@@ -98,7 +96,7 @@ indexcsv['item'] =indexcsv[3]
 group_dict = sdpa.groupby(2)[1].apply(list).to_dict()
 index_dict = indexcsv.groupby('item')[7].apply(list).to_dict()
 
-nout = pd.read_csv("./GFA/n_out", sep='\t', header=None) ##"args.refnode
+nout = pd.read_csv("./GFA/n_out", sep='\t', header=None)
 
 
 aldicmulti = defaultdict(list)
@@ -117,7 +115,6 @@ for sam_chrom in chrom_alsam:
         line_list = line.strip().split('\t')
         pa=line_list[6]
         samname=line_list[1]+"@"+line_list[2]+"@"+line_list[3]+"@"+line_list[4]+"@"+line_list[5]
-        # print(samname)
         nodelist = pa.replace('>', ' ').replace(',', ' ').replace('<', ' ').split()
         nodelistdict = {value: index for index, value in enumerate(nodelist)}
         aldicmulti[samname] = nodelistdict
@@ -130,19 +127,14 @@ for sam_chrom in chrom_alsam:
 
 del lines
 
-# chrpathsam=aldicmulti.keys()
 
 def process_item(item):
     chrpathsam=index_dict.get(item, [])
-    # chrpathsam=list(indexcsv[indexcsv['item']==item][6])
     print(item)
     alist=[]
     t2tmotiflist=[]
     vntrid=item
-    # print(vntrid)
     allnodesetsub = {str(i) for i in group_dict.get(item, [])}
-    # allnodesetsub=list(sdpa[sdpa[2]==item][1])
-    # allnodesetsub= set([str(i) for i in allnodesetsub])
     numbers = allnodesetsub
     s_e_row=nout[nout[3]==item]
     o_s=list(s_e_row[1])[0]
@@ -156,7 +148,7 @@ def process_item(item):
             raise RuntimeError(f"{item}: graph repair did not converge after 30 passes") 
         result_dict = {}
         while len(pending_sams) > 0:
-            sam = pending_sams.pop(0)   # 取出队首样本处理
+            sam = pending_sams.pop(0)
             print(sam)
             pa=aldicmultipath[sam]
             samno=aldicmulti[sam]
@@ -223,15 +215,7 @@ def process_item(item):
     return result_dict
 
 with mp.Pool(processes=int(args.threads)) as pool:
-    # print("E")
     results = pool.map(process_item, set(sdpa[2]))
 
 
-# storep=[]
-# for res in results:
-#     for key,value in res.items():
-#         storep.append(['P',key,value,"*"])
 
-# pathdf=pd.DataFrame(storep)
-# print("OK")
-# pathdf.to_csv("path.txt", sep="\t", index=False, header=False)

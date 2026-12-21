@@ -1,4 +1,3 @@
-"""Configuration and isolated adapters for the historical discovery workflows."""
 from pathlib import Path
 import json, os, re, subprocess, sys
 
@@ -31,6 +30,9 @@ def load_config(config, here):
                         values[key] = str(Path(values[key]).expanduser().resolve())
                 discovery[section] = values
     parameters = dict(c.get("parameters", {}))
+    fraction = parameters.pop("overlap_flag_min_fraction", 0.5)
+    if type(fraction) not in (int, float) or not 0 <= fraction <= 1:
+        raise ValueError("parameters.overlap_flag_min_fraction must be a number between 0 and 1")
     unknown = set(parameters) - {"window_size", "window_step"}
     if unknown:
         raise ValueError("Unknown SD parameters: " + ", ".join(sorted(unknown)))
@@ -38,6 +40,7 @@ def load_config(config, here):
     for key, value in c["parameters"].items():
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise ValueError("parameters." + key + " must be a positive integer")
+    c["parameters"]["overlap_flag_min_fraction"] = fraction
     if c.get("discovery", {}).get("enabled") and not c.get("shared_preprocess") and not shared:
         if not c.get("reference_lengths"):
             raise ValueError("Set reference_lengths to shared preprocess/01_preproc/reference.lengths.tsv")
@@ -104,7 +107,6 @@ def load_config(config, here):
             legacy["chromosomes"] = [v["chrom"] for v in plan["chromosomes"]]
             legacy["sample_list"] = str(out / "shared.samples.tsv")
             legacy["vcf"] = str(pre / "vcf/input.vcf.gz")
-    # An explicit null disables the inherited reference BED.
     c.setdefault("mask", c.get("shared_plan", {}).get("raw_inputs", {}).get("mask"))
     if c["mask"]:
         c["mask"] = str(Path(c["mask"]).expanduser().resolve())
@@ -123,7 +125,7 @@ def load_config(config, here):
     if c.get("shared_preprocess") and c.get("shared_pairwise_config"):
         raise ValueError("Use shared_preprocess or shared_pairwise_config, not both")
     if shared:
-        pass  # Paths come from the shared YAML, including on a fresh run.
+        pass
     elif c.get("shared_preprocess"):
         c["pair_roots"] = [str(Path(c["outdir"]) / "shared_preprocess/pairwise/region_pairs_by_sample")]
     elif c.get("shared_pairwise_config"):
@@ -211,7 +213,6 @@ def discover(c, here, cores, logfile):
     required=['candi_dir','data_dir','mask','name','sample_list','vcf','gfa','graph_anchor','pan_sd_root']
     missing=[k for k in required if k not in legacy]
     if missing: raise ValueError('Missing discovery.config: '+', '.join(missing))
-    # Historical stages change cwd and use concatenated directory strings.
     for k in ['candi_dir','data_dir','pan_sd_root','graph_anchor']:
         legacy[k]=str(Path(legacy[k]).resolve()).rstrip('/')+'/'
     if Path(legacy['data_dir'],'FA').resolve()!=Path(c['fasta_dir']).resolve():
@@ -230,7 +231,7 @@ def discover(c, here, cores, logfile):
     spec=root/'discovery.config.json'; spec.write_text(json.dumps(legacy,indent=2)+'\n')
     with open(logfile,'w') as log:
         for stage in stages:
-            subprocess.run([c.get('snakemake','snakemake'),'-s',str(here/'workflow/legacy'/stage),
+            subprocess.run([c.get('snakemake','snakemake'),'-s',str(here/'workflow/discovery'/stage),
                             '--configfile',str(spec),'--directory',str(work),'--cores',str(cores),
                             '--rerun-incomplete', *job_thread_args(c)],
                            check=True,stdout=log,stderr=subprocess.STDOUT,env=discovery_environment(c))

@@ -130,7 +130,7 @@ rule gene_interseg_homo_var:
 		    mkdir -p "{base_dir}02_index_construction/inter_seg/{wildcards.chr}"
 		    cd "{base_dir}02_index_construction/inter_seg/{wildcards.chr}"
 		    win=$(ls {base_dir}01_preproc/spli_win/*{wildcards.chr}_cor_window.bed)
-		    python {script_dir}/seg_homo/ref_sim.py --w  ${{win}}   --d {kmer_db_dir} --o chm13.sim --p {threads} --r {ref_fa} ##后面这些脚本内部的相关数据都要处理一下
+		    python {script_dir}/seg_homo/ref_sim.py --w  ${{win}}   --d {kmer_db_dir} --o chm13.sim --p {threads} --r {ref_fa} ##Update data used by subsequent scripts
 			"""
 
 rule gene_reg_out_bysam:
@@ -179,7 +179,7 @@ rule gene_reg_out_bysam2: ##from  gene_reg_out_bysam
 		result <- result %>%
 		  ungroup() %>%  
 		  mutate(
-		    group_id = group_indices(., min_col5, max_col6)  # 按 min_col5 和 max_col6 重新分组编号
+		    group_id = group_indices(., min_col5, max_col6)  # Renumber groups by min_col5 and max_col6
 		  )
 
 		new_df <- result %>%
@@ -192,8 +192,8 @@ rule gene_reg_out_bysam2: ##from  gene_reg_out_bysam
 		' 
 		cat  END_new.win.al |awk 'OFS="\\t"{{print $1,$7,$8,$2,$3,$4,$5,$6}}' >END_new.win.al.transloc
 		bedtools coverage -a END_new.win.al.transloc  -b dot.al   >cov.al
-		cat cov.al |awk '$12>0'|cut -f 1-8 >cor.dot.1 ##需要通过graph纠正的 conflict也要纠正
-		cat cov.al |awk '$12==0' |cut -f 1-8 >cor.2 ##vcf可以计算的
+		cat cov.al |awk '$12>0'|cut -f 1-8 >cor.dot.1 ##Correct these records and conflicts using the graph
+		cat cov.al |awk '$12==0' |cut -f 1-8 >cor.2 ##Computable from the VCF
 		python -c '
 import polars as pl
 df=pl.read_csv("cor.2",separator="\\t",has_header=False)		
@@ -263,7 +263,7 @@ rule gene_reg_out_bysam3:
 # 			result <- result %>%
 # 			  ungroup() %>%  
 # 			  mutate(
-# 			    group_id = group_indices(., min_col5, max_col6)  # 按 min_col5 和 max_col6 重新分组编号
+# 			    group_id = group_indices(., min_col5, max_col6)  # Renumber groups by min_col5 and max_col6
 # 			  )
 
 # 			new_df <- result %>%

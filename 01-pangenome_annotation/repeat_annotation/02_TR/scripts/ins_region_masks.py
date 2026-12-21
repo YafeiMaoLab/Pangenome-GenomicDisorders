@@ -1,4 +1,3 @@
-"""Region masks used to exclude acrocentric and satellite/cen INS evidence."""
 
 from bisect import bisect_right
 from collections import defaultdict
@@ -45,9 +44,6 @@ class Regions:
 def reference_mask():
     if os.environ.get('PANVNTR_REFERENCE_MASK'):
         return Path(os.environ['PANVNTR_REFERENCE_MASK']).resolve()
-    # Historical dataset paths, disabled.
-    # project: APG_v1 or HPRC_v2
-    # return Path('/home/jmhan/project')/project/'run_decom/data/REF_data/chm13v2.0.refine.sat.bed'
     return Path(os.devnull)
 
 
@@ -62,11 +58,6 @@ def sample_mask_paths(sample):
         path = Path(os.environ["PANVNTR_SAMPLE_MASKS"]).resolve()
         acro, cen = configured_masks(path)[sample]
         return path.parent / acro, path.parent / cen
-    # Historical dataset paths, disabled.
-    # root=Path('/data/3/users/jmhan/SD_bed_mapping_tools')
-    # acro=root/'acrocentric_nodes_and_chrY_regions_20261113'/'<APG or HPRC>'/'results/samples'/sample/'A.acrocentric_nodes.bed'
-    # sat=root/'<sat_nodes_and_chrY_regions_20261110 or HPRC_sat_nodes_and_chrY_regions_20261111>'/'results/samples'/sample/'A.satellite_nodes.bed'
-    # return acro,sat
     return Path(os.devnull), Path(os.devnull)
 
 

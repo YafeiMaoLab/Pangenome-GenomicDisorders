@@ -1,4 +1,3 @@
-"""Prepare the batch manifest from candidate workflow outputs."""
 import argparse
 import csv
 import json
@@ -7,7 +6,7 @@ from pathlib import Path
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Prepare the batch manifest from candidate workflow outputs.')
     for name in ("candidates", "samples", "pair-root", "bed-root", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--chromosomes", nargs="+", required=True)

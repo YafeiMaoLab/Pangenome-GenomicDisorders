@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Preserve SD rows and append unique row IDs and directly related row IDs."""
 import argparse
 import csv
 import heapq
@@ -33,7 +32,7 @@ def related(a1, b1, a2, b2, tolerance):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Preserve SD rows and append unique row IDs and directly related row IDs.')
     parser.add_argument('input', help='Input comma-delimited ALL.SD.filt')
     parser.add_argument('-o', '--output', default='ALL.SD.filt.related.csv')
     parser.add_argument('--boundary-bp', type=int, default=100)

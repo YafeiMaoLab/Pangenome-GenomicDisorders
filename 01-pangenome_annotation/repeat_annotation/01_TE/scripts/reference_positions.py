@@ -1,4 +1,3 @@
-"""Reference placements of individual TE fragments from shared graph nodes."""
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 import json
@@ -10,7 +9,6 @@ FIELDS = ['fragment_ID', 'projection_status', 'projected_bp', 'location_type', '
 
 
 def chains(segments):
-    """Join collinear segments in query order. Neither gap may reach 50 bp."""
     groups = defaultdict(set)
     for x, y, chrom, a, b, direction in segments:
         groups[chrom, direction].add((x, y, a, b))
@@ -87,8 +85,6 @@ class Placement:
 
 
 def scan(path, queries, reference):
-    # Each query uses only nodes on its own assembly contig. Keep one
-    # chromosome and sample in memory at a time, even for split paths.
     nodes = defaultdict(list)
     with open(path) as stream:
         for line in stream:
@@ -99,7 +95,6 @@ def scan(path, queries, reference):
             if not sign or r[1] in ('', '.', 'NA') or r[2] in ('', '.', 'NA'):
                 continue
             s, e = int(r[4]), int(r[5])
-            # Reference columns are 1-based inclusive, sample columns are BED.
             a, b = int(float(r[1])) - 1, int(float(r[2]))
             if a < 0 or e <= s or e-s != b-a:
                 continue

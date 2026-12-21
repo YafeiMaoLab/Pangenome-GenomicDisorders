@@ -1,4 +1,3 @@
-"""Integrate native REF/Other/INS evidence without changing pairwise semantics."""
 import sys
 from pathlib import Path
 
@@ -10,7 +9,7 @@ OUT = C["output"]
 CHROMS = C["chromosomes"]
 if not CHROMS or "chrY" in CHROMS:
     raise ValueError("Provide chromosomes with chrY excluded")
-LEGACY = str(ROOT / "legacy")
+COUNTING_DIR = str(ROOT / "repeat_counting")
 TRF = C.get("trf", "trf")
 
 rule all:
@@ -48,7 +47,7 @@ rule other_reference_cn:
     params: model=MODEL
     shell:
         "export PANVNTR_MOTIF={params.model:q}; "
-        "{PYTHON:q} {input.script:q} --catalog {input.catalog:q} --fasta {input.fasta:q} --legacy {LEGACY:q} --output {output:q}"
+        "{PYTHON:q} {input.script:q} --catalog {input.catalog:q} --fasta {input.fasta:q} --legacy {COUNTING_DIR:q} --output {output:q}"
 
 rule ins_localize:
     input:

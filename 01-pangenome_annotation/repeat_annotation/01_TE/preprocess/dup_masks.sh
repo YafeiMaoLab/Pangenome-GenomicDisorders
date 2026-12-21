@@ -23,7 +23,6 @@ awk -F '\t' -v OFS='\t' -v key="$key" -v add="$add" -v parent="$parent" '
     {
         full = $2
         if (!(full in count)) {
-            # A FASTA may use a bare contig name.
             for (name in count)
                 if (contigs[name,1] == $2) { full = name; break }
         }

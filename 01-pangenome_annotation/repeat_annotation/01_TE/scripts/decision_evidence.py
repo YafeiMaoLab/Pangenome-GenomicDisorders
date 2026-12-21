@@ -1,4 +1,3 @@
-"""Retain the selected feature decision and the annotation groups it actually used."""
 import csv
 import gzip
 import shutil
@@ -38,7 +37,6 @@ def save_decision_evidence(feature_dir, output_dir):
             writer.writerows(rows)
         temporary.replace(output_dir / name)
 
-    # Retain competing target IDs and tie information after feature cleanup.
     candidates = feature_dir / 'annotation_candidates.tsv'
     if candidates.is_file():
         temporary = output_dir / 'annotation_candidates.tsv.gz.partial'
@@ -46,8 +44,6 @@ def save_decision_evidence(feature_dir, output_dir):
             shutil.copyfileobj(src, dest)
         temporary.replace(output_dir / 'annotation_candidates.tsv.gz')
 
-    # These are the actual END mapping rows used for scoring, NOT annotation
-    # intersections. Retain rows only on the contig selected by the decision.
     from te_orientation import Paths
     paths = Paths(output_dir.parents[2] / 'graph_anchor')
     selected = {(r['ID'], r['target_contig']) for r in calls}
@@ -67,7 +63,6 @@ def save_decision_evidence(feature_dir, output_dir):
                 writer.writerow(row)
     temporary.replace(output_dir / 'score_anchors.tsv.gz')
 
-    # Save native target identities for selected fast-pass mappings.
     fast = {(r['ID'], r['target_contig']) for r in calls
             if r['reason'] == 'SCORE_AND_LENGTH_PASS'}
     temporary = output_dir / 'graph_evidence.tsv.gz.partial'

@@ -15,8 +15,7 @@ rule prepare_inputs:
 
 rule prepare_graph:
     input:
-        source=CFG["inputs"].get("graph_gfab") or CFG["inputs"]["graph_gfa"],
-        validated=[RAW_SPEC] if CFG["input_mode"]=="raw" else []
+        source=CFG["inputs"].get("graph_gfab") or CFG["inputs"]["graph_gfa"]
     output:
         GFAB_FILE
     run:
@@ -45,7 +44,7 @@ rule gene_seq_bub:
     input:
         windows=rules.split_chrom2_bub.output,
         graph=GFAB_FILE,
-        script=BUB_SCRIPT + "/para.sh"
+        script=BUB_SCRIPT + "/extract_window_ranges.sh"
     output:
         BUB_DIR + "/{chr}/WGS_bubble_APG.txt"
     params:

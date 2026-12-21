@@ -1,11 +1,8 @@
 library(data.table)
 library(dplyr)
 library(dbscan)
-
-
 args <- commandArgs(trailingOnly = TRUE)
 folder_path=args[4]
-#"/home/jmhan/pangenome/WGSfea/sdseq/filt/"
 nameall=args[3]
   data2<-fread(args[1],header=FALSE,sep="\t")
   if(nrow(data2)==0){
@@ -20,7 +17,6 @@ nameall=args[3]
     x=data1[j,]
     if(nchar(x$V4)==1){
 cho=as.integer(x$V4)}else{
-
     cho=strsplit(x$V4,",")
     cho=as.integer(cho[[1]])
   }
@@ -52,7 +48,7 @@ cho=as.integer(x$V4)}else{
       que_chr= first(V4),
       que_min = min(V5),
       que_max = max(V6),
-      .groups = 'drop'  # 防止将结果的分组信息保留在结果中
+      .groups = 'drop'
     )
     result=as.data.frame(result)
     result<-result[,c(2,3,4,5,6,7)]
@@ -69,23 +65,12 @@ cho=as.integer(x$V4)}else{
     que_chr= first(V4),
     que_min = min(V5),
     que_max = max(V6),
-    .groups = 'drop'  # 防止将结果的分组信息保留在结果中
+    .groups = 'drop'
   )
   result=as.data.frame(result)
   result<-result[,c(2,3,4,5,6,7)]
   resultall<-rbind(resultall,result)
-
   }
   fwrite(nochoosedataall,paste(folder_path,"/",nameall,"/",nameall,"_large.txt",sep=""), sep = "\t",col.names=FALSE)
   fwrite(nochooseall,paste(folder_path,"/",nameall,"/",nameall,"_largecluster.txt",sep=""), sep = "\t",col.names=FALSE)
   if(nrow(resultall)!=0){fwrite(resultall,paste(folder_path,"/",nameall,"/",nameall,"_cluster.bed",sep=""), sep = "\t",col.names=FALSE)}
-
-
-
-#nl test.txt | awk 'OFS="\t"{print $2,$3,$4,$5,$6,$7,$1}' |bedtools merge -i x -d 500000  -c 7 -o collapse |less -S >
-
-
-
-
-
-

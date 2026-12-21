@@ -12,7 +12,10 @@ sys.path.insert(0, str(PACKAGE / "scripts"))
 from te_settings import read_settings, resolve_inputs, write_yaml
 
 CONFIG_DIR = Path(workflow.configfiles[-1]).resolve().parent if workflow.configfiles else Path.cwd()
-CFG = read_settings(config, CONFIG_DIR)
+sys.path.insert(0, str(Path(workflow.basedir).resolve().parents[1]))
+from annotation_outputs import AnnotationOutputs
+RESULTS = AnnotationOutputs(config, "te", CONFIG_DIR, "output_dir")
+CFG = read_settings(RESULTS.config, CONFIG_DIR)
 TE_INPUTS = resolve_inputs(CFG)
 WORK = CFG["output_dir"]
 GRAPH = CFG["shared_output_dir"]
@@ -39,12 +42,17 @@ SHARED_INPUTS = [str(GRAPH_MANIFEST), *map(str, SHARED_CANDIDATES),
                  str(PAIR_COMPLETE), str(PAIR_ROOT)]
 
 
+for suffix in ("matrix.tsv.gz", "AF.tsv.gz", "annotations.tsv"):
+    RESULTS.add("final_results/" + CFG["cohort"] + ".all_TE." + suffix)
+RESULTS.add(f"matrices/{CFG['cohort']}/{CFG['cohort']}.all_TE.annotations.full.tsv", core=True)
+for name in SAMPLES:
+    RESULTS.add(f"final_results/sample_annotations/{name}.bed")
+    for suffix in ("evidence.tsv.gz", "projections.tsv", "sources.tsv.gz"):
+        RESULTS.add(f"te_compute/nonref/matrix_labeled_annotations/{name}.{suffix}", core=True)
+
 rule all:
     default_target: True
-    input:
-        str(WORK/"regional_preprocess.json"),
-        str(WORK/"final_results"/(CFG["cohort"]+".all_TE.AF.tsv.gz")),
-        str(WORK/"final_results/sample_annotations")
+    input: list(RESULTS.files)
 
 rule preprocess_only:
     input: str(WORK/"regional_preprocess.json")
@@ -145,14 +153,14 @@ rule run_regional_te:
     input:
         cfg=rules.configure_regional_te.output,
         orientation=str(PACKAGE/"scripts/te_orientation.py"),
-        ref_status=str(PACKAGE/"vendor/nonref/scripts/refine_frequency.py"),
-        nonref_rules=str(PACKAGE/"vendor/nonref/workflow.smk"),
-        backfill=str(PACKAGE/"vendor/nonref/scripts/annotation_backfill.py"),
+        ref_status=str(PACKAGE/"scripts/nonref/refine_frequency.py"),
+        nonref_rules=str(PACKAGE/"rules/nonreference.smk"),
+        backfill=str(PACKAGE/"scripts/nonref/annotation_backfill.py"),
         generator=str(PACKAGE/"scripts/prepare_upstream.py"),
-        engine=str(PACKAGE/"vendor/nonref/scripts/nonref_feature_all.r"),
-        exclusion=str(PACKAGE/"vendor/parent/scripts/extract_nonref_contig.py"),
+        engine=str(PACKAGE/"scripts/nonref/nonref_feature_all.r"),
+        exclusion=str(PACKAGE/"scripts/parent/extract_nonref_contig.py"),
         evidence=str(PACKAGE/"scripts/decision_evidence.py"),
-        repeatmasker_rules=str(PACKAGE/"vendor/legacy/01.pre.smk")
+        repeatmasker_rules=str(PACKAGE/"rules/reference/01.pre.smk")
     output: spec=NONREF_SPEC, complete=NONREF_DONE
     threads: CORES
     log: str(WORK/"logs/te_compute.log")
@@ -169,12 +177,12 @@ rule export_regional_matrices:
         spec=rules.run_regional_te.output.spec,
         complete=rules.run_regional_te.output.complete,
         cleanup=str(PACKAGE/"scripts/cleanup_outputs.py"),
-        matrix_script=str(PACKAGE/"scripts/legacy_matrix.py"),
+        matrix_script=str(PACKAGE/"scripts/build_te_matrix.py"),
         graph_manifest=str(GRAPH_MANIFEST),
         positions=str(PACKAGE/"scripts/reference_positions.py"),
         annotations=str(PACKAGE/"scripts/export_annotations.py")
     output:
-        combined=str(WORK/"final_results"/(MATRIX_COHORT+".all_TE.matrix.tsv.gz")),
+        combined=str(WORK/(MATRIX_COHORT+".all_TE.matrix.tsv.gz")),
         af=str(WORK/"final_results"/(MATRIX_COHORT+".all_TE.AF.tsv.gz")),
         annotations=str(WORK/"final_results"/(MATRIX_COHORT+".all_TE.annotations.tsv")),
         annotations_full=str(WORK/"matrices"/MATRIX_COHORT/(MATRIX_COHORT+".all_TE.annotations.full.tsv"))
@@ -203,6 +211,8 @@ rule export_regional_matrices:
 rule label_sample_annotations:
     input:
         matrix=rules.export_regional_matrices.output.combined,
+        overlap=str(PACKAGE/"scripts/te_overlap.py"),
+        cfg=rules.configure_regional_te.output,
         annotations=rules.export_regional_matrices.output.annotations,
         full=rules.export_regional_matrices.output.annotations_full,
         spec=rules.run_regional_te.output.spec,
@@ -212,11 +222,20 @@ rule label_sample_annotations:
         evidence_helper=str(PACKAGE/"scripts/decision_evidence.py"),
         cleanup=str(PACKAGE/"scripts/cleanup_outputs.py")
     output:
+        matrix=str(WORK/"final_results"/(MATRIX_COHORT+".all_TE.matrix.tsv.gz")),
         labeled=directory(str(COMPUTE/"nonref/matrix_labeled_annotations")),
         links=directory(str(WORK/"final_results/sample_annotations"))
     run:
         subprocess.run([PYTHON, str(input.script), "--spec", str(input.spec),
                         "--matrix", str(input.matrix), "--output-dir", str(output.labeled)], check=True)
+        subprocess.run([PYTHON, str(input.overlap), str(input.matrix), str(output.labeled),
+                        str(output.matrix), str(input.cfg)], check=True)
         subprocess.run([PYTHON, str(input.cleanup), "--output-dir", str(WORK),
                         "--name", MATRIX_COHORT], check=True)
 
+
+onstart:
+    RESULTS.start()
+
+EXPORT_INPUTS = list(rules.export_regional_matrices.output) + list(rules.label_sample_annotations.output)
+include: "../../publish_annotation.smk"

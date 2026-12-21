@@ -1,4 +1,3 @@
-"""Convert reference TRF calls to the native REF seed and Other exclusion formats."""
 import argparse
 import csv
 import gzip
@@ -6,11 +5,11 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from ins_region_masks import Regions
-from legacy.tr_motif import keep_tr
+from repeat_counting.tr_motif import keep_tr
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description='Convert reference TRF calls to the native REF seed and Other exclusion formats.')
     p.add_argument("--trf", type=Path, required=True)
     p.add_argument("--mask", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)

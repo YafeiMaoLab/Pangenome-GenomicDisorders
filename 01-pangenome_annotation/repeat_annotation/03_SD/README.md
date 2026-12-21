@@ -4,25 +4,21 @@ Identify segmental duplications (SDs) across haplotypes and report sample calls,
 
 ## 1. Installation
 
-Use the same `kkaab/com_decom` image as [graph preparation](../../graph_preparation/README.md#environment), [TE annotation](../01_TE/README.md#1-installation), and [TR annotation](../02_TR/README.md#1-installation). Skip the pull if you already have `com_decom.sif`.
-
-Follow the [database instructions](../../graph_preparation/README.md#additional-databases-for-te-and-sd) to prepare Dfam/FamDB for RepeatMasker and `inter_seg_kmer.pkl` for SD similarity.
+Use the `kkaab/com_decom:v1.0.5` image, as in [graph preparation](../../graph_preparation/README.md#environment).
 
 ```bash
-singularity pull com_decom.sif docker://kkaab/com_decom:latest
-singularity shell --bind /path/to/Pangenome-GenomicDisorders:/work \
-  --bind /path/to/data:/data \
-  --bind /path/to/famdb:/opt/conda/envs/com_decom/share/RepeatMasker/Libraries/famdb \
-  com_decom.sif
-
-# Inside the container
-source /opt/conda/etc/profile.d/conda.sh
-conda activate com_decom
+docker pull kkaab/com_decom:v1.0.5
+docker run --rm -it \
+  -v /path/to/Pangenome-GenomicDisorders:/work \
+  -v /path/to/famdb:/opt/conda/envs/com_decom/share/RepeatMasker/Libraries/famdb \
+  -w /work/01_pangenome_annotation/repeat_annotation/03_SD \
+  kkaab/com_decom:v1.0.5
 ```
+
+Follow the [database instructions](../../graph_preparation/README.md#additional-databases-for-te-and-sd) to prepare Dfam/FamDB for RepeatMasker and [`inter_seg_kmer.pkl`](https://synplotter.sjtu.edu.cn/complex_regions/data/inter_seg_kmer.pkl) for SD similarity. 
 
 ## 2. Configuration and run
 
-Set `shared_output_dir` in [sd.config.yaml](sd.config.yaml) to the graph preparation directory containing `graph_preprocess.json` and `preprocess/raw_config.json`. Use a fresh `outdir` to recompute alignments after changing discovery settings.
 
 ```bash
 cd /work/01_pangenome_annotation/repeat_annotation/03_SD
@@ -37,49 +33,75 @@ snakemake -s Snakefile --configfile sd.config.yaml --cores 8 --rerun-incomplete
 | `outdir` | `results/03_SD` | Write intermediate and final results here. |
 | `parameters.window_size` | `1000` | Reference window length in bp. |
 | `parameters.window_step` | `500` | Distance between window starts in bp. |
+| `parameters.overlap_flag_min_fraction` | `0.5` | Minimum overlap fraction for each end of an SD pair. Used only for overlap labels. |
 | `max_job_threads` | `4` | Limit threads per job in nested workflows. |
 | `discovery.similarity.enabled` | `true` | Compute similarity before discovery. Set to `false` to reuse existing similarity results. |
 | `discovery.similarity.kmer_db_dir` | Inherited from `inputs.sd_kmer_db` | Optional directory containing `inter_seg_kmer.pkl`. |
 | `mask` | Inherited from `inputs.mask` | Override with a reference BED or use `null` to disable SD masking. |
 
-Global and local alignments use `-s 1000`. Hits with a shorter-to-longer aligned span ratio below 0.8 undergo one round of local realignment. The workflow rechecks selected candidates with RepeatMasker and TRF before applying the final mask.
+### Intermediate files
+
+Set `keep_core_intermediates: true` at the top level of the YAML to retain per-haplotype anchor pairs and the overlap group mapping under `core_intermediates/`. The default is `false`. 
 
 ## 4. Outputs
 
-All paths below are relative to `<outdir>/final_results/`. The [example outputs](examples/output/) include the full chr7 and chr10 cohort tables and one [sample file](examples/output/samples/HG00097_hap1_SD.init). Use **both `A` and `B`** to identify a pair across files.
+The [example outputs](examples/output/) use the [examples24](../../graph_preparation/examples24/).
+
+All paths below are relative to `<outdir>/final_results/`. 
 
 | File | Contents |
 | --- | --- |
-| `matrix/SD.with_AF.matrix` | CSV with one row per pair, one status per sample and the non-reference allele frequency (`AF`). |
-| `matrix/SD.blocks.positions.tsv.gz` | Two rows per pair, one for each reference placement (`side` A or B). Requires a graph manifest. |
-| `samples/<sample>_SD.init` | Tab-separated file with a header and 27 columns. Includes every matrix pair, even when no alignment was retained. |
+| `matrix/SD.with_AF.matrix` | CSV with one row per SD pair, per-sample calls and allele frequency (`AF`). |
+| `matrix/SD.blocks.positions.tsv.gz` | Two rows per pair, one for each reference placement (`side` A or B). |
+| `samples/<sample>_SD.init` | Tab-separated file with a header and 25 columns. Includes every matrix pair. |
 
 ### Pair status and AF
 
 | Status | Meaning |
 | --- | --- |
-| `present` | The pair passes SD classification. |
-| `absent` | The pair fails classification, or both anchors have full pairwise coverage without a detected SD. |
-| `ambiguous` | Multiple evidence rows do not yield a passing candidate, or multiple independent loci pass. |
-| `.` | Missing call or excluded by the reference mask. |
+| `present` | The SD pair is present in this sample. |
+| `absent` | The SD pair is absent in this sample. |
+| `ambiguous` | The evidence is inconclusive or supports multiple possible loci in this sample. |
+| `.` | The SD pair is uncallable in this sample due to missing or incomplete pairwise alignments. |
 
-`AF = present / (present + absent + ambiguous)` across non-reference samples. A zero denominator gives `0`.
+For each SD pair, `AF = present / (present + absent + ambiguous)`. Counts exclude the reference genome and missing calls (`.`). 
 
-### Sample alignments
+### Per-sample SD results
 
-A pair can have multiple rows with the same `status`. To select retained alignments, keep rows with `identity != .`.
+Each `final_results/samples/<sample>_SD.init` file reports the sample’s status for every SD pair in the matrix. Each retained alignment occupies one row. All rows for a pair share the same `status`.
 
-| Columns | Meaning |
-| --- | --- |
-| `A`, `B` | Original anchor IDs. The file lists `B` before `A`. |
-| `ref_chr`, `ref_start`, `ref_end` and `que_chr`, `que_start`, `que_end` | The two aligned intervals within this sample. |
-| `identity`, `matchindel` | Matching bases divided by matches plus mismatches, or by total alignment length, respectively. |
-| `A_sim`, `B_sim` | Similarity of each sample endpoint to its original anchor. Scores remain available without a retained alignment. An explicitly unmapped end scores `0`. Missing evidence is `.`. |
-| `status` | Final matrix call for the pair. Extra alignments outside the matrix have status `.`. |
+Pairs without a retained alignment keep their anchor IDs and available similarity scores. Their alignment coordinates and `identity` are `.`.
+
+| Position | Columns | Meaning |
+| --- | --- | --- |
+| 1–3 | `ref_chr`, `ref_start`, `ref_end` | Contig, start and end of the first SD mate (alignment target). |
+| 4–6 | `que_chr`, `que_start`, `que_end` | Contig, start and end of the second SD mate (alignment query). |
+| 7–8 | `match_base`, `mismatch_base` | Matching and mismatching bases. |
+| 9 | `orient` | Relative orientation of the two intervals (`+` or `-`). |
+| 10 | `identity` | Matches divided by matches plus mismatches. |
+| 11 | `align_len` | Alignment length including gaps (bp). |
+| 12 | `matchindel` | Matches divided by total alignment length. |
+| 13 | `SAT_cov` | Fraction of satellite repeats. |
+| 14 | `TR_len` | Repeat-covered bases in the query interval (bp). |
+| 15–16 | `align_ref`, `align_query` | Candidate regions mapped from anchors A and B, respectively. Columns 1–6 give the final aligned SD intervals. |
+| 17–18 | `align_reflen`, `align_quelen` | Aligned spans on each end in bp (`end - start`). |
+| 19–20 | `B`, `A` | Original anchor IDs used to join the matrix. |
+| 21–22 | `A_sim`, `B_sim` | Similarity to each original anchor. An unmapped end scores `0`. Missing evidence is `.`. |
+| 23 | `status` | Matrix call for the pair, or `.` for extra alignments outside the matrix. |
+| 24–25 | `overlap_flag`, `overlap_group` | Sample overlap indicator and group ID. See [Overlap groups](#overlap-groups). |
+
+### Overlap groups
+
+Two different SD pairs in the same haplotype are linked when both corresponding ends overlap by more than `parameters.overlap_flag_min_fraction` of the shorter interval at that end. Swapped ends are allowed. At the default threshold, exactly 50% overlap at either end does not qualify.
+
+| Field | Sample file | Matrix |
+| --- | --- | --- |
+| `overlap_flag` | `1` if this pair overlaps another pair in this sample, otherwise `0`. | `flag;n/N` counts samples with a link once each, including the reference. |
+| `overlap_group` | Cohort group ID only where the pair has a local link, otherwise `.`. | Shared group ID such as `OG000001`, or `.` for unlinked pairs. |
 
 ### Reference blocks and breakpoints
 
-`reference_status` gives the SD call in the first configured reference. `ref_mapping` describes how each anchor was placed.
+A **sample-derived SD** was discovered in a sample and may also be present in the reference. A **non-reference SD** has `reference_status = absent` in the first configured reference. `ref_mapping` describes how each anchor was placed.
 
 | Column | Meaning |
 | --- | --- |

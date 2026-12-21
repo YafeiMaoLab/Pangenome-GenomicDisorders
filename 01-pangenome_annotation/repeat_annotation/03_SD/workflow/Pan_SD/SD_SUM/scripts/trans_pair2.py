@@ -14,7 +14,7 @@ initW = pd.read_csv(args.W,sep="\t",header=None)
 
 sampos.columns=["sd",'s','e','from','xx','sim']
 initW.columns=["sam",'no','chr','ps','pe','from']
-merged = pd.merge(sampos, initW, on='from')  # 内连接
+merged = pd.merge(sampos, initW, on='from')
 merged['ns']=merged['ps']+merged['s']
 merged['ne']=merged['ps']+merged['e']
 mergedend=merged[['sd','sam','chr','ns','ne','sim']]

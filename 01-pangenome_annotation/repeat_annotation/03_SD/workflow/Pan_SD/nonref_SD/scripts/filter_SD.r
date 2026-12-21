@@ -7,7 +7,7 @@ parse_coord <- function(coord_str) {
   ran <- strsplit(parts[2], "-")[[1]]
 
   list(
-    chr = parts[1], ##modify
+    chr = parts[1],
     start = as.numeric(ran[1]),
     end = as.numeric(ran[2])
   )
@@ -103,10 +103,10 @@ out$normalized_name <- apply(out, 1, function(row) {
   paste(regions, collapse = "@")
 })
 
-# 基于规范化名称去重，保留第一个出现的行
+
 out_unique <- out[!duplicated(out$normalized_name), ]
 
-# 移除临时列
+
 out_unique$normalized_name <- NULL
 out_unique$name <- NULL
 fwrite(out_unique, "other.end.filt", sep = "\t", col.names = FALSE)

@@ -1,25 +1,20 @@
-# Tandem repeat annotation
+# Annotation of Tandem repeats
 
 This workflow uses [graph preparation](../../graph_preparation/README.md) outputs to identify tandem repeats (TRs) and estimate copy number (CN) across haplotypes.
 
 ## 1. Installation
 
-Use the `kkaab/com_decom` image, as in [graph preparation](../../graph_preparation/README.md#environment).
+Use the `kkaab/com_decom:v1.0.5` image, as in [graph preparation](../../graph_preparation/README.md#environment).
 
 ```bash
-docker pull kkaab/com_decom:latest
+docker pull kkaab/com_decom:v1.0.5
 docker run --rm -it \
   -v /path/to/Pangenome-GenomicDisorders:/work \
   -v /path/to/data:/data \
   -w /work/01_pangenome_annotation/repeat_annotation/02_TR \
-  kkaab/com_decom:latest bash
-
-# Inside the container:
-source /opt/conda/etc/profile.d/conda.sh
-conda activate com_decom
+  kkaab/com_decom:v1.0.5
 ```
 
-Use container paths in the configuration. Alternatively, use Singularity with the same repository and data mounts.
 
 ## 2. Configuration and run
 
@@ -30,7 +25,6 @@ shared_output_dir: /path/to/graph_preparation_output
 output_dir: results/03_TR
 ```
 
-The workflow reads assembly FASTAs, reference TRF annotations and the optional reference mask from the [preprocessing inputs](../../graph_preparation/config.example.yaml) recorded in `graph_preprocess.json`. It derives the chromosomes, reference FASTA, sample panel and pairwise tables from the same run. Keep the original indexed FASTAs and TRF file accessible at their recorded paths.
 
 Run the workflow from this directory with the environment active:
 
@@ -57,13 +51,24 @@ Edit `tr_parameters` in [tr.config.yaml](tr.config.yaml). Parameter names below 
 
 Overlapping TR candidates can arise from TR loci with low motif-match proportions, discovery in different haplotypes, or differences in graph-based localization.
 
-`overlap.min_fraction` (default `0.5`) defines overlap as intersection length / shorter interval length >50%.
+Both steps require the intersection length divided by the shorter interval length to exceed the corresponding threshold. Exactly 50% does not pass the default thresholds.
 
-Overlaps in any sample are recorded in `overlap_flag` and `overlap_group`. Deduplicate overlapping candidates when their CN profiles preserve sample ordering: higher CN in one profile must not become lower CN in the other. Exact values and ratios may differ; ties are allowed. Ignore missing calls. Both constant profiles are comparable, but a constant profile is not merged with a varying one. Include CN=1, and require the overlap threshold in every sample where both CNs are positive. Retain the candidate with the greater median matched length.
+| Parameter | Default | Purpose |
+| --- | --- | --- |
+| `overlap.min_fraction` | `0.5` | Deduplicate candidates before export. |
+| `overlap.require_cn_order` | `true` | Require consistent CN ordering across samples for deduplication. Set to `false` to ignore CN ordering, or use `--tr-ignore-cn-order` with GraphAnno. |
+| `overlap.overlap_flag_min_fraction` | `0.5` | Assign overlap flags and groups to retained TRs. |
+
+Overlaps in any sample are recorded in `overlap_flag` and `overlap_group`. With `require_cn_order: true`, a sample with a higher CN than another sample at one locus cannot have a lower CN at the other locus. 
+
 
 ### 3.3. Parallelism and memory
 
 `parallel` controls concurrent jobs, worker counts and batch size. `memory` sets Snakemake memory reservations in MB. Adjust these settings in [tr.config.yaml](tr.config.yaml); total CPU use is limited by `--cores`.
+
+### Intermediate files
+
+Set `keep_core_intermediates: true` at the top level of the YAML to retain TR anchors, the original-ID matrix, the ID mapping and deduplication records under `core_intermediates/`. The default is `false`. Successful runs remove temporary files. Failed runs keep them for resuming.
 
 ## 4. Outputs
 
@@ -119,6 +124,6 @@ The first three columns give the sample interval. `TR_id` links to the matrix. F
 
 ### Overlap groups
 
-Link TR IDs when their same-contig intervals overlap above `overlap.min_fraction` in any sample BED. Combine links across samples, including transitive links: A–B and B–C give one group. A TR has at most one group ID. BED and anchor rows show it only where that sample has a qualifying overlap.
+Link TR IDs when their same-contig intervals overlap above `overlap.overlap_flag_min_fraction` in any sample BED. Combine links across samples, including transitive links: A–B and B–C give one group. A TR has at most one group ID. 
 
-Overlap may reflect complex/mixed motifs, redundant candidates from different source haplotypes, or different graph anchors and counting intervals. It does not by itself establish a mapping error. Labels do not remove records or change CN.
+Overlap may reflect complex/mixed motifs, redundant candidates from different source haplotypes, or different graph anchors and counting intervals. It does not by itself establish a mapping error. 

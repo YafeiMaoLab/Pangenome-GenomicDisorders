@@ -1,4 +1,3 @@
-"""Export source annotation fragments for every TE in the combined matrix."""
 import argparse
 from reference_positions import FIELDS as POSITION_FIELDS, annotate
 import csv

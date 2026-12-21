@@ -1,4 +1,3 @@
-"""Align two sample graph BEDs by unique shared nodes and merge collinear anchors."""
 
 import argparse
 import csv
@@ -57,7 +56,7 @@ def align_nodes(source, target, gap=0):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Align two sample graph BEDs by unique shared nodes and merge collinear anchors.')
     parser.add_argument('--source-bed', type=Path, required=True)
     parser.add_argument('--target-bed', type=Path, required=True)
     parser.add_argument('--gap', type=int, default=0)

@@ -4,7 +4,7 @@ import shutil
 RAW_ROOT = OUT + "/preprocess"
 RAW_PRE = RAW_ROOT + "/01_preproc"
 RAW_SPEC = RAW_ROOT + "/raw_config.json"
-RAW_SCRIPTS = str(PACKAGE/"vendor/preproc")
+RAW_SCRIPTS = str(PACKAGE/"scripts/coordinates")
 RAW_IO = str(SCRIPTS/"raw_preprocessing.py")
 RAW_SAMPLE = {r["sample"]:r for r in CFG["samples"]}
 RAW_REF = next(r["w_name"] for r in CFG["samples"] if r["role"]=="reference")

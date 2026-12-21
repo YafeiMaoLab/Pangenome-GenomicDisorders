@@ -6,13 +6,13 @@ data<-fread("ALL.SD.init")
 header<-fread("header")
 colnames(data)<-colnames(header)
 delpair<-fread("../del.pair",header=FALSE)
-# 判断是否为空：如果行数大于 0，则执行过滤
+
 if (nrow(delpair) > 0) {
 colnames(delpair)<-c("B","A")
 delpair<-distinct(delpair)
 data <- data[!delpair, on = c("A","B")]
 }
-# fwrite(filtered_data,"x")
+
 
 
 high_confi=data[data$A_sim >= 0.95 & 
@@ -23,16 +23,16 @@ high_confi=data[data$A_sim >= 0.95 &
 fwrite(high_confi, "high_conf.bed", sep = "\t", col.names = FALSE)
 
 
-# cat high_conf.bed |cut -f 1-6>x
-# cat x |awk 'OFS="\t"{print $4,$5,$6,$1,$2,$3}' >y
-# bedtools intersect -a x -b x -wa -wb |awk '$4==$10' |awk '$5<$12 && $6>$11' |awk '!($2==$8 && $3==$9 && $5==$11 && $6==$12)' >inter.x
-# bedtools intersect -a y -b x -wa -wb |awk '$4==$10' |awk '$5<$12 && $6>$11' |awk '!($2==$8 && $3==$9 && $5==$11 && $6==$12)' >inter.y
 
-# cat inter.x |awk 'OFS="\t"{print $1":"$2"-"$3"@"$4":"$5"-"$6,$7":"$8"-"$9"@"$10":"$11"-"$12}' |sort |uniq >inter.reg.x
-# cat inter.y |awk 'OFS="\t"{print $4":"$5"-"$6"@"$1":"$2"-"$3,$7":"$8"-"$9"@"$10":"$11"-"$12}' |sort |uniq >inter.reg.y
-# cat inter.reg.x inter.reg.y |sort |uniq >inter.reg.z
 
-# 确保你的工作目录正确，且 high_conf.bed 已存在
+
+
+
+
+
+
+
+
 cmd <- '
 cat high_conf.bed | cut -f 1-6 > x
 cat x | awk \'OFS="\\t"{print $4,$5,$6,$1,$2,$3}\' > y
@@ -44,7 +44,7 @@ cat inter.y | awk \'OFS="\\t"{print $4":"$5"-"$6"@"$1":"$2"-"$3,$7":"$8"-"$9"@"$
 cat inter.reg.x inter.reg.y | sort | uniq > inter.reg.z
 '
 
-# 执行命令
+
 system(cmd)
 
 parse_coord <- function(coord_str) {

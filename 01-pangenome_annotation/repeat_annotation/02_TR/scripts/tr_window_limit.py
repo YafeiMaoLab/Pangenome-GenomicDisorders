@@ -1,5 +1,4 @@
-"""Use the configured TR length budget for every search window."""
-from legacy.tr_motif import MOTIF
+from repeat_counting.tr_motif import MOTIF
 
 MAX_WINDOW_BP = MOTIF["max_tr_bp"]
 
@@ -23,7 +22,6 @@ def legacy_guard(source):
 
 
 def mapping_audit(source):
-    """Rebuild old initial windows without any motif counting."""
     prefix = source.split('def generate_motif_pos', 1)[0]
     return prefix + f"MAX_WINDOW_BP={MAX_WINDOW_BP}\n" + '''
 window_exclusions={}

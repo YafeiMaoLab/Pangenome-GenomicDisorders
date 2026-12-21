@@ -9,9 +9,9 @@ rule calculate_indices:
     input:
         source=branch_inputs,
         centromeres=cen_mask,
-        runner=str(SCRIPTS/("run_chain_last.py" if P["block_algorithm"]=="chain" else "run_legacy_last.py")),
-        block=str(SCRIPTS/"para_pa_n_sub_filter_refine_chain.py") if P["block_algorithm"]=="chain" else BUB_SCRIPT+"/para_pa_n_sub_filter_refine.py",
-        summary=PROCESS_SCRIPT+"/06.sum_refine.py"
+        runner=str(SCRIPTS/("run_chain_last.py" if P["block_algorithm"]=="chain" else "run_alignment_blocks.py")),
+        block=str(SCRIPTS/"para_pa_n_sub_filter_refine_chain.py") if P["block_algorithm"]=="chain" else BUB_SCRIPT+"/build_alignment_blocks.py",
+        summary=PROCESS_SCRIPT+"/summarize_blocks.py"
     output:
         done=OUT+"/blocks/{branch}/{chr}/done.OK",
         summary=OUT+"/blocks/{branch}/{chr}/summ.txt",
@@ -21,7 +21,7 @@ rule calculate_indices:
     params:
         source=branch_source,
         work=lambda wc: OUT+"/blocks/"+wc.branch+"/"+wc.chr,
-        extra=("--span "+str(P["max_chain_span"])) if P["block_algorithm"]=="chain" else "--summary-script "+shlex.quote(PROCESS_SCRIPT+"/06.sum_refine.py")
+        extra=("--span "+str(P["max_chain_span"])) if P["block_algorithm"]=="chain" else "--summary-script "+shlex.quote(PROCESS_SCRIPT+"/summarize_blocks.py")
     log:
         OUT+"/logs/blocks/{branch}/{chr}.log"
     threads: CFG["threads"]["blocks"]

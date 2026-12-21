@@ -1,4 +1,3 @@
-"""Regional TR DAG using verified shared preprocessing and directional pairs."""
 import hashlib
 import json
 import os
@@ -15,7 +14,10 @@ from matrix_inputs import matrix_inputs, rows, write
 from tr_settings import account_single_job, resolve_settings, tr_parameters
 
 CONFIG_DIR = Path(workflow.configfiles[-1]).resolve().parent if workflow.configfiles else Path.cwd()
-SETTINGS = resolve_settings(config, CONFIG_DIR)
+sys.path.insert(0, str(Path(workflow.basedir).resolve().parents[1]))
+from annotation_outputs import AnnotationOutputs
+RESULTS = AnnotationOutputs(config, "tr", CONFIG_DIR, "output_dir")
+SETTINGS = resolve_settings(RESULTS.config, CONFIG_DIR)
 PARAMS = tr_parameters(SETTINGS)
 PAR = PARAMS["parallel"]
 MEM = PARAMS["memory"]
@@ -57,7 +59,7 @@ NATIVE_CANDIDATES = Path(L["output"]) / "candidates"
 OTHER = Path(C["output"]) / "Other"
 INS = Path(C["output"]) / "INS"
 PYTHON = str(ENV / "python")
-LEGACY = str(TR / "legacy") + "/"
+COUNTING_DIR = str(TR / "repeat_counting") + "/"
 TRF = str(ENV / "trf") if C.get("trf", "trf") == "trf" else C["trf"]
 shell.prefix(f'export PATH="{ENV}:$PATH" OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1; ')
 
@@ -75,6 +77,7 @@ wildcard_constraints:
     batch="[A-Za-z0-9_.-]+"
 
 onstart:
+    RESULTS.start()
     if workflow.is_main_process:
         account_single_job(workflow.scheduler)
 
@@ -83,11 +86,18 @@ MATRIX = FINAL + "/all_TR.CN.tsv.gz"
 ANCHORS = str(WORK / "all_TR.anchors.tsv.gz")
 BEDS = FINAL + "/sample_annotations"
 
+RESULTS.add("final_results/all_TR.CN.tsv.gz")
+for row in json.loads((Path(SETTINGS["shared"]) / "graph_preprocess.json").read_text())["sample_beds"]:
+    RESULTS.add(f"final_results/sample_annotations/{row['sample']}.bed")
+for name in ["all_TR.anchors.tsv.gz", "TR_ID_mapping.tsv", "all_TR.original_ID.CN.tsv.gz"]:
+    RESULTS.add("work/" + name, core=True)
+for kind in KINDS:
+    for suffix in ("dedup.tsv.gz", "removed.tsv"):
+        RESULTS.add(f"work/{kind}.{suffix}", core=True)
+
 rule all:
-    input:
-        MATRIX, ANCHORS, BEDS,
-        expand(str(WORK / "{kind}.{suffix}"), kind=KINDS,
-               suffix=["anchors.tsv.gz", "dedup.tsv.gz", "removed.tsv"])
+    default_target: True
+    input: list(RESULTS.files)
 
 if not SETTINGS.get("reference_mask"):
     rule unmasked_reference:
@@ -167,7 +177,7 @@ rule reference_seeds:
         "--output {params.dest:q} --chromosomes {CHROMS:q}"
 
 module native:
-    snakefile: str(HERE / "rules/LegacyREF.smk")
+    snakefile: str(HERE / "rules/reference_repeats.smk")
     config: CFG
 
 use rule ref_native, candidates_native from native
@@ -202,7 +212,7 @@ use rule other_reference_cn from candidates with:
     input:
         catalog=str(OTHER / "{chrom}/catalog.tsv"), fasta=C["reference_fasta"],
         fai=C["reference_fasta"] + ".fai", script=str(TR / "recount_other_reference.py"),
-        counter=str(TR / "legacy/process_otherpos2.py"), motif_counter=str(TR / "legacy/vnre_fun_moti.py")
+        counter=str(TR / "repeat_counting/process_otherpos2.py"), motif_counter=str(TR / "repeat_counting/vnre_fun_moti.py")
 
 use rule ins_filter from candidates with:
     input:
@@ -265,9 +275,9 @@ def prior_chromosome(w):
 rule recount_batch:
     input:
         manifest=str(MANIFEST), masks=C["sample_masks"], prior=prior_chromosome,
-        runner=str(TR / "anchor_union_v3/run_smk_batch.py"),
-        locator=str(TR / "anchor_union_region.py"), counter=str(TR / "legacy/process_otherpos2.py"),
-        motif_counter=str(TR / "legacy/vnre_fun_moti.py"),
+        runner=str(TR / "cn_recount/run_batch.py"),
+        locator=str(TR / "anchor_union_region.py"), counter=str(TR / "repeat_counting/process_otherpos2.py"),
+        motif_counter=str(TR / "repeat_counting/vnre_fun_moti.py"),
         callers=[str(TR / f) for f in ("backfill_other_sample.py","recount_ins_catalog_sample.py","recount_other_reference.py")]
     output: BATCH_PATTERN
     threads: PAR["sample_threads"]
@@ -277,7 +287,7 @@ rule recount_batch:
         kind=lambda w: batches()[w.batch][0],
         samples=lambda w: batches()[w.batch][1],
         chrom=lambda w: batches()[w.batch][2],
-        dest=str(RECOUNT), legacy=str(TR / "legacy")
+        dest=str(RECOUNT), legacy=str(TR / "repeat_counting")
     resources: tr_sample=1, mem_mb=MEM["sample_mb"]
     shell:
         "export PANVNTR_MOTIF={params.model:q}; "
@@ -345,10 +355,13 @@ rule pooled_dedup:
         expand(str(WORK) + "/{kind}.anchors.tsv.gz", kind=KINDS),
         expand(str(WORK) + "/{kind}.dedup.tsv.gz", kind=KINDS),
         expand(str(WORK) + "/{kind}.removed.tsv", kind=KINDS)
-    params: skip="" if FLOW.get("overlap_filter", True) else "--skip", overlap=PARAMS["overlap"]["min_fraction"]
+    params:
+        skip="" if FLOW.get("overlap_filter", True) else "--skip",
+        overlap=PARAMS["overlap"]["min_fraction"],
+        cn_order="" if PARAMS["overlap"]["require_cn_order"] else "--ignore-cn-order"
     resources: mem_mb=MEM["other_mb"]
     shell:
-        "{PYTHON:q} {input.code:q} --output {WORK:q} --work {WORK:q} --overlap-fraction {params.overlap} {params.skip}"
+        "{PYTHON:q} {input.code:q} --output {WORK:q} --work {WORK:q} --overlap-fraction {params.overlap} {params.cn_order} {params.skip}"
 
 
 rule matrix_positions:
@@ -361,8 +374,11 @@ rule matrix_positions:
         formatting=str(TE_SCRIPTS / "export_annotations.py")
     output: matrix=MATRIX, anchors=ANCHORS, beds=directory(BEDS),
         original=str(WORK / "all_TR.original_ID.CN.tsv.gz"), ids=str(WORK / "TR_ID_mapping.tsv")
-    params: te=str(TE_SCRIPTS), overlap=PARAMS["overlap"]["min_fraction"]
+    params: te=str(TE_SCRIPTS), overlap=PARAMS["overlap"]["overlap_flag_min_fraction"]
     resources: mem_mb=MEM["other_mb"]
     shell:
         "{PYTHON:q} {input.code:q} --output {FINAL:q} --work {WORK:q} --panel {input.panel:q} --graph {input.graph:q} "
         "--te-scripts {params.te:q} --overlap-fraction {params.overlap} --members {input.members:q}"
+
+EXPORT_INPUTS = list(rules.matrix_positions.output) + expand(str(WORK / "{kind}.{suffix}"), kind=KINDS, suffix=["anchors.tsv.gz", "dedup.tsv.gz", "removed.tsv"])
+include: "../../publish_annotation.smk"

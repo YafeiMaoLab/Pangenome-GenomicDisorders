@@ -4,19 +4,15 @@ This workflow annotates reference and nonreference transposable elements (TEs) a
 
 ## 1. Installation
 
-Use the `kkaab/com_decom` image, as in [graph preparation](../../graph_preparation/README.md#environment).
+Use the `kkaab/com_decom:v1.0.5` image, as in [graph preparation](../../graph_preparation/README.md#environment).
 
 ```bash
-docker pull kkaab/com_decom:latest
+docker pull kkaab/com_decom:v1.0.5
 docker run --rm -it \
   -v /path/to/Pangenome-GenomicDisorders:/work \
   -v /path/to/famdb:/opt/conda/envs/com_decom/share/RepeatMasker/Libraries/famdb \
   -w /work/01_pangenome_annotation/repeat_annotation/01_TE \
-  kkaab/com_decom:latest bash
-
-# Inside the container:
-source /opt/conda/etc/profile.d/conda.sh
-conda activate com_decom
+  kkaab/com_decom:v1.0.5
 ```
 
 Prepare the RepeatMasker Dfam/FamDB database following [the database instructions](../../graph_preparation/README.md#additional-databases-for-te-and-sd). Alternatively, use Singularity with the same repository and database mounts.
@@ -52,6 +48,7 @@ te_parameters:
     min_length_ratio: 0.8
     nonref_min_overlap_bp: 5
     nonref_min_coverage: 0.10
+    overlap_flag_min_fraction: 0.0
   gene_path_parallel:
     chrom_parallel: 1
     sample_parallel: 16
@@ -99,10 +96,19 @@ Parameter names below are relative to `te_parameters`:
       <td><code>nonref_min_coverage</code></td>
       <td>Overlap ÷ candidate TE length ≥ 10%</td>
     </tr>
+    <tr>
+      <td><code>overlap_flag_min_fraction</code></td>
+      <td>Overlap ÷ shorter fragment length &gt; 0</td>
+      <td>Flag overlapping TE IDs and label projected fragments. This threshold does not affect catalogue deduplication.</td>
+    </tr>
   </tbody>
 </table>
 
 Count overlapping bases only once and exclude gaps between candidate TE fragments.
+
+### Intermediate files
+
+Set `keep_core_intermediates: true` at the top level of the YAML to retain the full source annotation table and per-haplotype evidence, projections and source IDs under `core_intermediates/`. The default is `false`. 
 
 ## 4. Outputs
 
@@ -110,7 +116,7 @@ Results are in `<output_dir>/final_results/`. The prefix `*` is the preprocessin
 
 | File | Contents |
 | --- | --- |
-| `*.all_TE.matrix.tsv.gz` | One row per TE ID and one column per population haplotype. Calls are `1` (present), `-1` (absent), or `.` (uncallable). |
+| `*.all_TE.matrix.tsv.gz` | One row per TE ID and one call column per population haplotype, followed by `overlap_flag` and `overlap_group`. Calls are `1` (present), `-1` (absent), or `.` (uncallable). |
 | `*.all_TE.AF.tsv.gz` | Allele frequency per TE. `AF = N_present / N_called`, excluding `.` calls. |
 | `*.all_TE.annotations.tsv` | One row per source TE fragment, with coordinates, repeat annotation, and reference status. |
 | `sample_annotations/<sample>.bed` | TE fragments on each assembly, including the reference, with matrix IDs in the last column. |
@@ -150,23 +156,16 @@ ID  fragment_ID  contig  start  end  repeat_name  length  strand  class  family 
 | `projected_bp` | Source bases covered, excluding bridged gaps. Original fragments use their full length. Estimated and unmapped fragments use 0. |
 | `anchor_distance` | Distance in bp on the source contig for `NEAREST` only. `-` means left, `+` right, `±` both sides at the same position. Otherwise `.`. |
 
-Within a TE fragment, merge collinear segments on the same reference chromosome and strand only if both source and reference gaps are <50 bp.
-Use the nearest shared graph node only for zero coverage. Multiple regions and their distances are listed in matching order, separated by `;`.
-
-Projection does not affect matrix calls. See `*.all_TE.annotations.full.tsv` for source fields, path orientation and gap details.
-The reference skips pairwise coverage filtering and is excluded from the population matrix and AF.
-
-For older exports, replace the `NONREF::` prefix with `SAMPLE::` before matching IDs.
 
 ### BED columns
 
 Sample BEDs have 13 tab-separated columns, no header, and 0-based, half-open coordinates.
 
 ```text
-contig  start  end  repeat_name  length  strand  class  family  divergence  annotation_ID  annotation_source  TE_ID  matrix_ID
+contig  start  end  repeat_name  length  strand  class  family  divergence  annotation_ID  TE_ID  overlap_group  matrix_ID
 ```
 
-The reference BED has 11 columns, with the local TE ID in column 10 and `matrix_ID` in column 11.
+The reference BED has 12 columns. Columns 10–12 are `TE_ID`, `overlap_group` and `matrix_ID`.
 Fragments with the same contig and local TE ID share their labels.
 
 | Last column | Meaning |
@@ -176,15 +175,13 @@ Fragments with the same contig and local TE ID share their labels.
 | `ID:UNDETERMINED` | No corresponding path mapping is available in the graph. |
 | `.` | No matrix ID was assigned. |
 
-For multiple IDs, split on `;` and remove each status suffix before lookup. Suffixes do not change matrix calls or AF.
 
-For projected fragments, `annotation_source` identifies the donor and whether the region already had an annotation.
+### Overlap groups
 
-| Donor | No overlap | Existing annotation overlaps |
-| --- | --- | --- |
-| Reference | `REF_TRANSFER` | `REF_OVERLAP` |
-| Sample | `SAMPLE_TRANSFER` | `SAMPLE_OVERLAP` |
+Within each assembly, link distinct matrix IDs when two fragments on the same contig overlap by more than `overlap_flag_min_fraction` times the shorter fragment length. The default (`0`) accepts any overlap of at least 1 bp. A fragment assigned to multiple IDs links those IDs at the default threshold. Ignore `.`, `:AMBIGUOUS` and `:UNDETERMINED` assignments.
 
-`REF`, `SV_TE`, and `DUP_TE` retain their original annotation labels. A `.` strand means the path direction is uncertain.
+| Matrix column | Meaning |
+| --- | --- |
+| `overlap_flag` | `flag;n/N`, for example `1;2/21`. Count each assembly with a qualifying overlap once per TE ID. The denominator includes the reference. A TE without overlaps has `0;0/21` in this example. |
+| `overlap_group` | Shared group ID such as `OG000001`, or `.` if no overlap qualifies. |
 
-Use the [relationship viewer](tools/relationship_viewer/README.md) to inspect fragments and calls across samples.

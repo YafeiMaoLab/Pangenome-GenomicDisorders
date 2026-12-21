@@ -14,7 +14,7 @@ rule build_matrices:
     input:
         spec=config["nonref_spec"],
         upstream=config["nonref_complete"],
-        script=str(ROOT/"scripts/legacy_matrix.py")
+        script=str(ROOT/"scripts/build_te_matrix.py")
     output:
         complete=str(DEST/"complete.json"),
         merged=str(DEST/f"{COHORT}.all_TE.matrix.tsv.gz")

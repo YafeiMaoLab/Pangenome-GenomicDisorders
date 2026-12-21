@@ -1,4 +1,3 @@
-"""Equivalent incremental coverage for the legacy overlap filter."""
 
 
 def test_intersect(intervals):
@@ -15,7 +14,6 @@ def test_intersect(intervals):
 
 
 def iterative_expander(legacy_expand):
-    """Preserve depth-first legacy order, without unused alignment CIGARs."""
     functions = legacy_expand.__globals__
     from functools import lru_cache
     @lru_cache(maxsize=4096)

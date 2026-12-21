@@ -1,11 +1,10 @@
-"""Build the TR panel from a shared graph's sample mapping."""
 import argparse
 import csv
 import json
 from pathlib import Path
 import shutil
 
-p = argparse.ArgumentParser(description=__doc__)
+p = argparse.ArgumentParser(description="Build the TR panel from a shared graph's sample mapping.")
 for arg in ("mapping", "assembly-dir", "masks", "mask-output", "output"):
     p.add_argument("--" + arg, required=True, type=Path)
 p.add_argument("--reference-sample", required=True)

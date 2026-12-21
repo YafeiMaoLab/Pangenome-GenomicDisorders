@@ -1,4 +1,3 @@
-"""Score legacy graph-refinement shards using a shared read-only k-mer database."""
 import argparse
 import multiprocessing as mp
 import os
@@ -34,15 +33,14 @@ def process_item(item, res, fasta):
         T2Tseq=fasta.fetch(region=winname).upper()
         refkmerset=kmer_cal(Seq(T2Tseq),21)
         refkmerSDset=refkmerset & loaded_set
-        # div=1-divl[1]/(divl[2]-divl[0]+divl[1])
         div=1-(val[3]+val[2])/((val[1]-val[0])+val[3])
         samseq=val[5].upper()
         samkmer=kmer_cal(Seq(samseq),21)
         corres_win=CHR+":"+str(int(val[0]))+"-"+str(int(val[1]))
         if len(samkmer)!=0:
             samSDkmer=samkmer & loaded_set
-            samSDkmer_corref=samSDkmer & refkmerSDset ##一致的SDkmer
-            ncor_kmer=samkmer-refkmerset ##不一致的kmer
+            samSDkmer_corref=samSDkmer & refkmerSDset
+            ncor_kmer=samkmer-refkmerset
             ncor_SDkmer=ncor_kmer & loaded_set
             sim = len(samkmer & loaded_set) / len(samkmer)
             if (len(refkmerset)==0):
@@ -85,7 +83,7 @@ def score_shard(job):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Score legacy graph-refinement shards using a shared read-only k-mer database.')
     parser.add_argument("--database", required=True)
     parser.add_argument("--reference", required=True)
     parser.add_argument("--round", type=int, choices=(1, 2), required=True)

@@ -1,10 +1,3 @@
-"""Recount distinct INS TRs using sample-to-sample graph-node anchors.
-
-TR table columns: locus_id, source_start, source_end, motif, nodes.
-Optional tr_length_bp supplies the median reliable TR length for anchor searches.
-Target table columns: sample, bed, fasta.
-Coordinates supplied in the TR table are sample BED half-open coordinates.
-"""
 
 import argparse
 import csv
@@ -28,7 +21,6 @@ def table(path):
 
 
 class NodeIndex(dict):
-    """Retain all evidence while indexing source TR boundary candidates."""
 
     def __init__(self, nodes):
         super().__init__(nodes)
@@ -73,7 +65,6 @@ class NodeIndex(dict):
 
 
 def source_anchors(path, loci):
-    """Read one source path once, including nodes without reference coordinates."""
     nodes = defaultdict(set)
     intervals = sorted((r['start']-r['budget'], r['end']+r['budget']) for r in loci)
     starts, ends = [], []
@@ -142,7 +133,6 @@ def locate(locus, source, target):
 
 
 def resolve_paths(locus, source, paths):
-    """Rank distinct windows by unique shared internal TR node bases."""
     windows = {}
     audit = []
     unresolved = False
@@ -286,7 +276,6 @@ def run(args):
                                   sample_contig=chrom, window_start=lo, window_end=hi,
                                   left_node=left, right_node=right, legacy_called_start=call[5],
                                   legacy_called_end=call[6], forward_CN=meta[1], reverse_CN=meta[2])
-                    # Record whether the expanded match itself contains source TR nodes.
                     evidence = {n for n, hits in nodes.items() if n in locus['nodes'] and any(
                         h[1] == chrom and h[2] < int(call[6]) and h[3] > int(call[5]) for h in hits)} if matched else set()
                     result['matched_source_TR_nodes'] = ','.join(sorted(evidence))
@@ -304,7 +293,7 @@ def run(args):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Recount distinct INS TRs using sample-to-sample graph-node anchors.\n\nTR table columns: locus_id, source_start, source_end, motif, nodes.\nOptional tr_length_bp supplies the median reliable TR length for anchor searches.\nTarget table columns: sample, bed, fasta.\nCoordinates supplied in the TR table are sample BED half-open coordinates.\n')
     for name in ('source-bed', 'tr-table', 'targets', 'outdir', 'legacy'):
         parser.add_argument('--'+name, type=Path, required=True)
     parser.add_argument('--count-cn', action='store_true', help='Also run extension and CN counting')

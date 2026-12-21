@@ -1,4 +1,3 @@
-"""Backfill missing Other CN for one sample using directional pairs and graph BEDs."""
 
 import argparse
 import csv
@@ -26,7 +25,6 @@ def read_table(path):
 
 
 def bed_windows(path, loci, pairs):
-    """Index each paired graph path once, including distant shared nodes."""
     by_chrom = defaultdict(list)
     with path.open() as stream:
         for line in stream:
@@ -49,7 +47,7 @@ def bed_windows(path, loci, pairs):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Backfill missing Other CN for one sample using directional pairs and graph BEDs.')
     for name in ('catalog', 'pair', 'bed-root', 'fasta', 'legacy', 'output'):
         parser.add_argument('--' + name, type=Path, required=True)
     inputs = parser.add_mutually_exclusive_group(required=True)
@@ -97,7 +95,6 @@ def main():
         for pair in by_chrom[locus['ref_chrom']]:
             if int(pair['A_start']) <= end and int(pair['A_end']) >= start:
                 support[pair['region_B']].append(pair)
-        # A region pair alone is insufficient without an internal shared node.
         statuses[uid] = 'no_pair_candidate' if not support else 'no_internal_anchor'
         for path, matches in support.items():
             beds[path][uid] = ((start, end), matches)

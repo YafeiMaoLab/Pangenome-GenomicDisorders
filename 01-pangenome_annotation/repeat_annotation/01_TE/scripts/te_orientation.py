@@ -1,4 +1,3 @@
-"""Project REF fragment lengths and resolve strand from the two actual graph paths."""
 import argparse
 import csv
 from bisect import bisect_left
@@ -84,7 +83,6 @@ def orient_ref(anchors, prefix, src, dst, reference_lengths=None):
                 start, end = int(row['que_s']), int(row['que_e'])
                 if start < 0 or end < start:
                     raise ValueError(f"Invalid target interval {row['que_chr']}:{start}-{end}")
-                # V5 is the target BED fragment length, independent of strand.
                 if 'V5' in row:
                     row['V5'] = str(end - start)
                 direction = paths.direction((ref, int(row['V2']), int(row['V3'])),

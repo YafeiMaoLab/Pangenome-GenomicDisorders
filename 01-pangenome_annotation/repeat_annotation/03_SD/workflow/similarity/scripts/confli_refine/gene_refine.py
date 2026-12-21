@@ -28,7 +28,7 @@ dot_vscore_regdf = pd.read_csv(confli,sep="\t",header=None)
 dot_vscore_regdf['name']=dot_vscore_regdf[2]+":"+dot_vscore_regdf[5].astype("str")+"-"+dot_vscore_regdf[6].astype("str")
 CONFILCT_tem=dot_vscore_regdf[[1,"name"]]
 CONFILCT = CONFILCT_tem.copy()
-col = CONFILCT.columns[0]   # 这个是 1
+col = CONFILCT.columns[0]
 
 CONFILCT[col] = CONFILCT[col].str.split(',')
 CONFILCT = CONFILCT.explode(col, ignore_index=True)

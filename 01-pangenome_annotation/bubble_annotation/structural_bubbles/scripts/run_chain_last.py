@@ -1,4 +1,3 @@
-"""Run only the block stage in an isolated workspace, then collect summaries."""
 import argparse
 import hashlib
 import json
@@ -43,7 +42,6 @@ for name in ('GFA', 'filt_out_PATH', 'log'):
     link = work / name
     if not link.is_symlink():
         link.symlink_to(source / name, target_is_directory=True)
-# Match the block script's coordinate de-duplication and centromere selection.
 centromeres = [line.split() for line in Path(a.cen).read_text().splitlines() if line.strip() and line.split()[0] == a.chr]
 if not centromeres:
     raise ValueError('No centromere row for ' + a.chr)
@@ -98,7 +96,6 @@ report = dict(identity, selected_regions=len(regions), summary_rows=len(rows), s
               issues=len(issues), state='no_input_regions' if not regions else 'completed',
               absent_indices=[k for k, v in identity['indices'].items() if v is None])
 (work / 'manifest.json').write_text(json.dumps(report, indent=2) + '\n')
-# A known absent filtered PATH is reported; unexplained missing outputs fail the job.
 if any(reason in ('missing_summary', 'missing_sample_statistics') for _, reason in issues):
     raise RuntimeError('Unexplained missing outputs; see ' + str(work / 'issues.tsv'))
 (work / 'done.OK').write_text(report['state'] + '\n')

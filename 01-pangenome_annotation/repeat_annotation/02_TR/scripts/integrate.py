@@ -1,9 +1,8 @@
-"""Integrate existing Other by exact reference interval."""
 import argparse,bisect,csv,json,sys,multiprocessing,time
 from collections import Counter,defaultdict
 from functools import lru_cache
 from pathlib import Path
-from legacy.tr_motif import MOTIF, keep_tr, REVIEW_DISTANCE
+from repeat_counting.tr_motif import MOTIF, keep_tr, REVIEW_DISTANCE
 from datetime import datetime
 from zoneinfo import ZoneInfo
 csv.field_size_limit(sys.maxsize)
@@ -37,7 +36,6 @@ def representative(support,edlib):
     chosen=min(motifs,key=lambda m:(round(costs[m],12),-weights[m],len(m),m))
     return chosen,costs,{m:d(chosen,m) for m in motifs}
 def process_locus(task):
-    """One pool task contains exactly one locus and its sample motif set."""
     import edlib
     key,support=task
     chosen,cost,dist=representative(support,edlib)
@@ -104,7 +102,6 @@ def main():
         ordered_keys=sorted(groups)
         next_key=ordered_keys[0] if ordered_keys else None
         tasks=((key,dict(groups[key])) for key in ordered_keys)
-        # Spawn keeps workers from inheriting the full chromosome accumulator.
         pool=multiprocessing.get_context('spawn').Pool(a.workers) if groups and a.workers>1 else None
         try:
             results=pool.imap(process_locus,tasks,chunksize=1) if pool else map(process_locus,tasks)

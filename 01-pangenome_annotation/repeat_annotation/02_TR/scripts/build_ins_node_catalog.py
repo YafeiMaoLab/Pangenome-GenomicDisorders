@@ -1,16 +1,10 @@
-"""Group existing INS records by direct collinear shared-node evidence.
-
-Input TSV columns: record_id, sample, bed, motif, nodes.
-BED paths identify sample graph paths. Reference insertion coordinates are optional
-metadata and never define locus identity.
-"""
 
 import argparse
 import csv
 import json
 from collections import defaultdict
 from pathlib import Path
-from legacy.tr_motif import MOTIF, keep_tr, REVIEW_DISTANCE
+from repeat_counting.tr_motif import MOTIF, keep_tr, REVIEW_DISTANCE
 from statistics import median
 
 from ins_node_alignment import read_nodes
@@ -86,7 +80,6 @@ def direct_match(a, b, threshold=None):
 
 
 def integrate(records, threshold=None):
-    """Every member must directly match every existing member of its locus."""
     groups = []
     node_groups = defaultdict(set)
     audit = []
@@ -116,7 +109,7 @@ def integrate(records, threshold=None):
 def main():
     import edlib
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Group existing INS records by direct collinear shared-node evidence.\n\nInput TSV columns: record_id, sample, bed, motif, nodes.\nBED paths identify sample graph paths. Reference insertion coordinates are optional\nmetadata and never define locus identity.\n')
     parser.add_argument('--records', type=Path, required=True)
     parser.add_argument('--outdir', type=Path, required=True)
     parser.add_argument('--id-prefix', default='INS_NODE')

@@ -1,8 +1,3 @@
-"""Recount a complete localized INS catalog for one target sample.
-
-Source node/anchor evidence is embedded in the catalog. Each candidate target BED
-is read once for the union of required nodes across all loci and source paths.
-"""
 
 import argparse
 import csv
@@ -28,7 +23,7 @@ NODE_LOCATION_VERSION="internal_only_v1"
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Recount a complete localized INS catalog for one target sample.\n\nSource node/anchor evidence is embedded in the catalog. Each candidate target BED\nis read once for the union of required nodes across all loci and source paths.\n')
     for name in ('catalog','targets','fasta','legacy','output'):
         parser.add_argument('--'+name,type=Path,required=True)
     parser.add_argument('--sample',required=True)
@@ -52,7 +47,6 @@ def main():
     clock=time.monotonic()
     def progress(stage, **details):
         print(json.dumps(dict(stage=stage,elapsed_seconds=round(time.monotonic()-clock,2),**details)),flush=True)
-    # Capture actual fatal signals; avoid a background timed stack dumper.
     faulthandler.enable()
     progress('loading_catalog',node_location_version=NODE_LOCATION_VERSION)
     loci=table(args.catalog)
@@ -88,14 +82,11 @@ def main():
             locus.pop('source_anchor_nodes')
             continue
         source={n:((tuple(hits[0]),) if len(hits)==1 else {tuple(h) for h in hits}) for n,hits in json.loads(locus['source_anchor_nodes']).items()}
-        # The node-union locator only reads this mapping; it needs neither
-        # NodeIndex sorting nor the old boundary-only candidate index.
         sources[locus['locus_id']]=source
         needed=set(source)
         needed.update(locus['nodes'].split(','))
         for path in by_source[str(resolved(locus['source_bed']))]:
             wanted_by_path[path].update(needed)
-        # Serialized evidence remains in the catalog, not duplicated in RAM.
         locus.pop('source_anchor_nodes')
     source=None
     progress('source_nodes_prepared',source_loci=len(sources),candidate_BEDs=len(wanted_by_path))
@@ -248,7 +239,6 @@ def main():
             writer=csv.DictWriter(stream,fieldnames=fields,delimiter='\t')
             writer.writeheader()
             writer.writerows(preliminary[l['locus_id']] for l in all_loci)
-        # Scratch may be on another filesystem; stage locally then rename.
         import shutil
         for source,target in [(work/'result.tsv',args.output),(work/'paths.jsonl',args.output.with_suffix('.paths.jsonl'))]:
             temporary=target.with_name(target.name+'.writing')

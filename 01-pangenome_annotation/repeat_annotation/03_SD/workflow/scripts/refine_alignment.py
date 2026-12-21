@@ -1,4 +1,3 @@
-"""Re-align each PAF hit within its own two intervals once."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
@@ -27,7 +26,6 @@ def bounds(row):
 
 
 def lift(child, parent):
-    """PAF query coordinates are forward even for reverse-strand hits."""
     result = child.copy()
     for i in (0, 5):
         start, end = map(int, child[i+2:i+4])
@@ -45,7 +43,6 @@ def alignment_score(row):
 
 
 def distinct_hits(children):
-    """Retain the best representative of near-duplicate alignments."""
     kept = []
     for hit in sorted(children, key=alignment_score, reverse=True):
         if not any(
@@ -105,8 +102,6 @@ def align(tool, target_path, query_path, options):
         raise ValueError("Empty FASTA input to SD alignment")
     with tempfile.TemporaryDirectory(prefix="sd-realign-") as work:
 
-        # Keep all chains for the initial search. Local refinement uses
-        # standard minimap2 chain selection within the candidate intervals.
         local_options = [option for option in options
                          if not (Path(tool).name == "minimap2" and option == "-P")]
         if Path(tool).name == "minimap2" and "-s" in local_options:

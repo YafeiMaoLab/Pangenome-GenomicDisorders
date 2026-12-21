@@ -1,11 +1,10 @@
-"""Expose shared Pan-Preprocessing outputs under the legacy VNTR layout."""
 import argparse
 import csv
 from pathlib import Path
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description='Expose shared Pan-Preprocessing outputs under the legacy VNTR layout.')
     for name in ("shared-output", "panel", "output"):
         p.add_argument("--" + name, required=True, type=Path)
     p.add_argument("--chromosomes", nargs="+", required=True)
@@ -55,7 +54,6 @@ def main():
             if len(key) != 5 or "_" not in key[0]:
                 raise ValueError(f"Unexpected shared anchor filename: {source.name}")
             prefix = key[0]
-            # Legacy filenames repeat the genome: <genome>_<hap>_<genome>@<hap>@...
             marker = "_" + key[1] + "_"
             length = (len(prefix) - len(marker)) // 2
             genome = prefix[:length]

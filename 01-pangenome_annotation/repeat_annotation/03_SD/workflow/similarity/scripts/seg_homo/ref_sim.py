@@ -30,23 +30,16 @@ def kmer_cal(seq,size):
 	return(set(result))
 
 
-### 1.segment-fasta file
-# with open ('./CHM13-APGp1-HPRCp1-HGSVCp3_MC.S.json', 'rt', encoding='utf-8') as gz_file:
-#     fasta_dict = json.load(gz_file)
 import lmdb
 import msgpack
 
 
-# with open('./integrate/sedef/SD_lowerall829.pkl', 'rb') as f:
-# 	loaded_set = pickle.load(f)
 
 
 with open(args.d+"inter_seg_kmer.pkl", 'rb') as f:
 	loaded_set = pickle.load(f)
 
 print("OK")
-#fasta_dict['00000']="NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN"
-### 2.file title
 def process_line(line):
 	print(line)
 	allsim={}
@@ -55,7 +48,6 @@ def process_line(line):
 	CHR=line_list[0]
 	wstart=int(line_list[1])
 	wend=int(line_list[2])
-	# FA="./breakpoints/chm13v2.0.fa"
 	FA=args.r
 	fa1 = pysam.FastaFile(FA)
 	samplesim={}
@@ -69,7 +61,6 @@ def process_line(line):
 	allsim[namewin]=sim
 	return allsim
 
-#with open("chr1.window", 'r') as f:
 with open(args.w, 'r') as f:
 	lines = f.readlines()
 
@@ -88,7 +79,6 @@ simdf = pd.DataFrame({
 })
 
 simdf.to_csv(args.o,sep='\t')
-#simdf_transposed.to_csv("chr1.sim",sep='\t')
 
 
 

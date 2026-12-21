@@ -1,9 +1,3 @@
-"""Extract the three existing indices and merge branches using the recorded policy.
-
-No graph/block calculation occurs here. Later rounds replace (branch, window ID).
-Refine replaces main for identical windows or fully contained main intervals;
-output coordinates are expanded STA/regions coordinates, never ID bounds.
-"""
 import argparse
 import csv
 import json
@@ -101,7 +95,6 @@ def collect(plan, output):
                     if len(a) == 3 and len(b) == 5 and a[0] == rid and b[0] == rid:
                         return rid, a + b
                 return rid, None
-            # Same eight-reader policy as historical compare.py.
             with ThreadPoolExecutor(max_workers=8) as pool:
                 for rid, result in pool.map(read_partial, coords):
                     if result is not None:

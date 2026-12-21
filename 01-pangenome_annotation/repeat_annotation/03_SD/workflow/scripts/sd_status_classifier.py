@@ -1,8 +1,3 @@
-"""Shared SD status policy: principal contig pair, source-local coverage unions.
-
-Four strict score thresholds are retained. Only mutually compatible pieces
-from the SAME source pair/orientation may contribute to a coverage union.
-"""
 import argparse
 import csv
 import json
@@ -19,7 +14,6 @@ SCORES = ('A_sim','B_sim','reflenratio','quelenratio')
 
 
 def coordinate(text):
-    """Accept exact integral decimal/scientific forms, never truncate floats."""
     try:
         value=Decimal(str(text).strip())
     except InvalidOperation as exc:
@@ -98,7 +92,6 @@ def normalize(row):
 
 
 def compatible(rows):
-    # Do not turn one-to-many/crossing evidence into one full-length copy.
     for i,r in enumerate(rows):
         for t in rows[i+1:]:
             if overlap(r['a'],t['a']) != overlap(r['b'],t['b']):
@@ -134,8 +127,6 @@ def candidate(rows, threshold):
 
 
 def classify(rows, threshold=.75, same_copy_overlap=.95):
-    # same_copy_overlap remains accepted for existing callers. Independent
-    # loci now require disjoint intervals, not a reciprocal-overlap cutoff.
     if not rows:
         raise ValueError('Cannot classify an empty pair')
     pairs={tuple(sorted((r['A'],r['B']))) for r in rows}
@@ -144,8 +135,6 @@ def classify(rows, threshold=.75, same_copy_overlap=.95):
     normalized=[normalize(r) for r in rows]
     groups=defaultdict(list)
     for i,r in enumerate(normalized):
-        # No source metadata: retain individual-row tests; never guess a union
-        # denominator from the already-trimmed alignment intervals.
         key=(r['a'][0],r['b'][0],r['sa'],r['sb'],r['orient']) if r['sa'] else ('row',i)
         groups[key].append(r)
     candidates=[candidate(rs,threshold) for rs in groups.values()]
@@ -154,7 +143,6 @@ def classify(rows, threshold=.75, same_copy_overlap=.95):
         contigs[c['a'][0],c['b'][0]].append(c)
     def rank(item):
         key,values=item
-        # Best candidate quality, never number of alternative contigs/rows.
         best=max((int(v['passing']),v['projection_min'],
                   min(v['coverage']) if v['coverage'] else 0.,v['support_bp']) for v in values)
         return best
@@ -164,8 +152,6 @@ def classify(rows, threshold=.75, same_copy_overlap=.95):
     dup=False
     for i,c in enumerate(passing):
         for d in passing[i+1:]:
-            # Selected ends have the same respective chromosomes. A fully
-            # disjoint interval at either end indicates an independent locus.
             if not overlap(c['a'],d['a']) or not overlap(c['b'],d['b']):
                 dup=True
     status='DUP' if dup else 'PASS' if passing else 'MERGED' if len(rows)>1 else 'FAIL'
@@ -181,7 +167,7 @@ def classify(rows, threshold=.75, same_copy_overlap=.95):
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__)
+    parser=argparse.ArgumentParser(description='Shared SD status policy: principal contig pair, source-local coverage unions.\n\nFour strict score thresholds are retained. Only mutually compatible pieces\nfrom the SAME source pair/orientation may contribute to a coverage union.\n')
     parser.add_argument('input');parser.add_argument('-o','--output',default='anchor_status.csv')
     parser.add_argument('--threshold',type=float,default=.75)
     parser.add_argument('--same-copy-overlap',type=float,default=.95,help='Compatibility option; independent loci now require disjoint intervals')

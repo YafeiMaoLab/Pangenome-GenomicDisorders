@@ -1,6 +1,5 @@
 library(data.table)
 library(IRanges)
-
 data<-fread("chlist",header=FALSE)
 chrlist=data$V1
 for(chrsring in chrlist){
@@ -29,11 +28,7 @@ for(chrsring in chrlist){
 		quemerged_irafter <- reduce(queirafter)
 		quemerged_irother <- reduce(queirother)
 		if (!((sum(merged_irafter@width)/sum(merged_irother@width))>=0.95 & (sum(quemerged_irafter@width)/sum(quemerged_irother@width))>=0.95)){allclus<-rbind(allclus,matchother)}
-		# if(min(matchafter$V10)<0.9 | min(matchafter$V12)<0.5 | min(matchafter$V11)<1000){
-		# 	allclus=c(allclus,clus)
-		# }
 	}
-	#matchdata<-chrother[chrother$cluster %in% allclus,]
 	fwrite(allclus, file =paste(chrsring,"_beforeminus0.9.csv",sep=""))
 	}	
 }

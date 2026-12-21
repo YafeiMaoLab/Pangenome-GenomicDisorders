@@ -1,4 +1,3 @@
-"""Convert phased VCF records to the legacy SD genotype layout."""
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack

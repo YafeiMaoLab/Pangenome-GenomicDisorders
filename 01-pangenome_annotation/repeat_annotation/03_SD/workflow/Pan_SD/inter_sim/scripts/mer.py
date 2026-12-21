@@ -3,10 +3,6 @@
 import os
 
 def merge_files(file1, file2, output_file):
-    """
-    Merge two files by the first column, taking the maximum value from both files for each key.
-    """
-    # Read first file
     data = {}
     with open(file1, 'r') as f:
         for line in f:
@@ -22,7 +18,6 @@ def merge_files(file1, file2, output_file):
                 except ValueError:
                     continue
     
-    # Read second file and update with maximum values
     with open(file2, 'r') as f:
         for line in f:
             line = line.strip()
@@ -41,7 +36,6 @@ def merge_files(file1, file2, output_file):
                 except ValueError:
                     continue
     
-    # Write merged data to output file
     with open(output_file, 'w') as f:
         for key, value in sorted(data.items()):
             f.write(f"{key}\t{value}\n")

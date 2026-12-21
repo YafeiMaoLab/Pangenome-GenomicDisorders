@@ -1,4 +1,3 @@
-"""Exclude masked INS parents and precise source TR overlaps, preserving audits."""
 
 import argparse
 import csv
@@ -14,7 +13,7 @@ csv.field_size_limit(sys.maxsize)
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__)
+    parser=argparse.ArgumentParser(description='Exclude masked INS parents and precise source TR overlaps, preserving audits.')
     for name in ('input','prepared','output'):
         parser.add_argument('--'+name,type=Path,required=True)
     args=parser.parse_args()

@@ -45,7 +45,6 @@ num_perm = 128
 with open(win, 'r') as f:
     lines = f.readlines()
 
-# 判断records.pkl是否存在  
 if os.path.exists('records.pkl'):
     with open('records.pkl', 'rb') as file:
         loaded_vars = pickle.load(file)    
@@ -98,7 +97,7 @@ if EXIST:
     print("all pkl files already exists")
     exit(0)
 else:
-    lsh = MinHashLSH(threshold=0.05, num_perm=128)  # 设置阈值和哈希函数数量
+    lsh = MinHashLSH(threshold=0.05, num_perm=128)
     for i, m in enumerate(nowsamplemh):
         lsh.insert(str(i), m)
     with open('samplemhnum', 'w') as file:
@@ -123,8 +122,8 @@ else:
         jac=[]
         for j in results:
             if int(j)>int(i):
-                numbers.append(int(j)) ## i line similary j
-                jac.append(nowsamplemh[i].jaccard(nowsamplemh[int(j)])) # jac
+                numbers.append(int(j))
+                jac.append(nowsamplemh[i].jaccard(nowsamplemh[int(j)]))
         modified_list = [nowsamplemhname[num] for num in numbers]
         pairset1[nowsamplemhname[i]]=modified_list
         jacset1[nowsamplemhname[i]]=jac

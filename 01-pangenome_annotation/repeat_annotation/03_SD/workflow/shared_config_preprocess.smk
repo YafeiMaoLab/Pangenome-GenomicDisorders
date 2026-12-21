@@ -1,4 +1,3 @@
-"""Call graph_preparation from the SD workflow, then expose legacy input paths."""
 from shared_preprocessing import run_shared, shared_products
 
 SHARED_PLAN = C["shared_plan"]

@@ -4,7 +4,7 @@ rule refine_bubble:
         prepared=PREPARED,
         bubble=BUB_DIR + "/{chr}/WGS_bubble_APG.txt",
         can=CAN_FILE,
-        script=PROCESS_SCRIPT + "/refine.00.refine.subgraph.py"
+        script=PROCESS_SCRIPT + "/merge_subgraph_intervals.py"
     output:
         bubble=BUB_DIR + "/{chr}/WGS_bubble_APG_add.txt"
     params:
@@ -25,7 +25,7 @@ rule refine_bubble:
 
 
 # ============================================================
-# 2. 提取每个区域的 GFA，并生成 Sregional.node
+# 2. Extract each regional GFA and generate Sregional.node
 # ============================================================
 
 rule extract_region_gfa:
@@ -66,8 +66,8 @@ rule extract_region_gfa:
 
 
 # ============================================================
-# 3. 根据参考路径更新区域坐标
-#    保留原脚本的第 8 列解析逻辑
+# 3. Update coordinates from the reference path
+#    Keep the original column 8 parser
 # ============================================================
 
 rule refine_bubble_coordinates:
@@ -124,8 +124,8 @@ rule refine_bubble_coordinates:
         done < {input.bubble:q}
         """
 # ============================================================
-# 4. 每个染色体、每个样本分别提取路径
-#    替代原规则内部遍历全部染色体
+# 4. Extract paths per chromosome and sample
+#    Replace the internal chromosome loop
 # ============================================================
 
 rule gene_bub_path2:
@@ -135,7 +135,7 @@ rule gene_bub_path2:
         names=PRE_DIR + "/cor_name.bed",
         regions=PRE_DIR + "/Wpath/{li}/temp",
         wfile=lambda wc: STAGED_W[(wc.li,wc.chr)],
-        script=BUB_SCRIPT + "/subregion.py"
+        script=BUB_SCRIPT + "/extract_region_paths.py"
     output:
         path=BUB_DIR + "/{chr}/{li}/path.txt",
         errors=BUB_DIR + "/{chr}/{li}/errlog"
@@ -177,7 +177,7 @@ rule gene_bub_path2:
 
 
 # ============================================================
-# 5. 汇总样本路径，并整理 VCF
+# 5. Collect sample paths and prepare the VCF
 # ============================================================
 
 rule inte_path_chrom_sub:
@@ -233,7 +233,7 @@ rule inte_path_chrom_sub:
 
 
 # ============================================================
-# 6. 路径整合
+# 6. Combine paths
 # ============================================================
 
 rule inte_path_chrom_sub2:
@@ -265,20 +265,19 @@ rule inte_path_chrom_sub2:
 
 
 # ============================================================
-# 7. 高频片段分解
-#    PATH 目录始终创建，修复原空文件分支的标记文件位置
+# 7. Decompose frequent segments
 # ============================================================
 
 rule decom_seg_sub:
     input:
         done=rules.inte_path_chrom_sub2.output.done,
-        # 原脚本：BUB_SCRIPT + "/high_freseg_n.py"（共享目录的原路径保留）。
-        # chr12 改用 high_freseg_bucket.py；其他染色体保留原输入来源，复用完成结果。
-        # 两版的区域输出和 OK 路径相同；脚本实现更新时间不单独触发重跑。
+        # Original shared script: BUB_SCRIPT + "/split_paths_by_region.py"
+        # Use high_freseg_bucket.py for chr12 and reuse completed results elsewhere
+        # Both versions share outputs and OK markers. Script timestamps alone do not trigger reruns
         script=lambda wc: (
             str(SCRIPTS / "high_freseg_bucket.py")
             if wc.chr in BUCKET_CHROMS
-            else BUB_SCRIPT + "/high_freseg_n.py"
+            else BUB_SCRIPT + "/split_paths_by_region.py"
         )
     output:
         done=BUB_DIR + "/{chr}/PATH/{chr}_pathin.path_delht.OK"
@@ -307,7 +306,7 @@ rule decom_seg_sub:
 
 
 # ============================================================
-# 8. 过滤低频片段
+# 8. Filter rare segments
 # ============================================================
 
 rule filter_low_fre_L:
@@ -342,7 +341,7 @@ rule filter_low_fre_L:
 
 
 # ============================================================
-# 9. 扩展 GFA
+# 9. Extend the GFA
 # ============================================================
 
 rule refine_GFA_expand:
@@ -382,13 +381,13 @@ rule refine_GFA_expand:
 
 
 # ============================================================
-# 10. 区域分组
+# 10. Group regions
 # ============================================================
 
 rule group_reg:
     input:
         done=rules.refine_GFA_expand.output.done,
-        script=PROCESS_SCRIPT + "/sub.gene.r"
+        script=PROCESS_SCRIPT + "/group_bubble_regions.R"
     output:
         done=BUB_DIR + "/{chr}/group.OK"
     params:
@@ -407,7 +406,7 @@ rule group_reg:
 
 
 # ============================================================
-# 11. 生成最终小区域路径
+# 11. Generate final subregion paths
 # ============================================================
 
 rule gene_sm_pathdoubef:
@@ -416,7 +415,7 @@ rule gene_sm_pathdoubef:
         refnode=PRE_DIR + "/spli_reg/{chr}.posCHM.txt",
         can=CAN_FILE,
         cen=cen_mask,
-        script=PROCESS_SCRIPT + "/04.subregion_n_extend.py"
+        script=PROCESS_SCRIPT + "/extend_regions.py"
     output:
         sta=BUB_DIR + "/{chr}/STA.END",
         done=BUB_DIR + "/{chr}/1.init_path_sm.OK"

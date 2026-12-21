@@ -1,4 +1,3 @@
-"""Recount existing Other memberships with the integrated locus motif; no rescue."""
 import argparse,csv,json,sys,subprocess,time,re,hashlib
 from pathlib import Path
 from collections import OrderedDict,Counter
@@ -120,7 +119,6 @@ def main():
         temporary=Path(str(donefile)+'.tmp');temporary.write_text(json.dumps({'signature':signature,'counts':dict(states)}));temporary.replace(donefile)
         return sample,dict(states)
     totals=Counter();failures={};done=0
-    # Threads only supervise subprocesses: at most workers actual counting processes.
     with ThreadPoolExecutor(max_workers=a.workers) as pool:
         futures={pool.submit(run_sample,s):s for s in aliases}
         for f in as_completed(futures):

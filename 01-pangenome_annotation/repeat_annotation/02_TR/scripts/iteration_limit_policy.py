@@ -1,4 +1,3 @@
-"""Do not discard a converged CN because an unmatched phase exhausted search."""
 from copy import deepcopy
 import math
 

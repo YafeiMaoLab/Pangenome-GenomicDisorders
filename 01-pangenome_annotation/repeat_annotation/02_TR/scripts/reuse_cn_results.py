@@ -1,4 +1,3 @@
-"""Adopt completed recalculations and preserve valid old calls before retrying."""
 import csv,json,gzip,shutil,subprocess,sys,tempfile
 from pathlib import Path
 from ins_region_masks import sample_overlap
@@ -21,7 +20,7 @@ def adopt_completed(job,out):
     if previous.get('reuse_policy')=='reuse_converged_v2':return True
     with tempfile.TemporaryDirectory(dir=out.parent,prefix='adopt.') as td:
         staged=Path(td)/out.name
-        subprocess.run([sys.executable,str(B/'anchor_union_v3/repair_iteration_status.py'),'--input',str(out),'--old',job['old'],'--output',str(staged),'--kind',job['kind'],'--sample',job['sample'],'--preserve-old-called'],check=True,stdout=subprocess.DEVNULL)
+        subprocess.run([sys.executable,str(B/'cn_recount/update_iteration_status.py'),'--input',str(out),'--old',job['old'],'--output',str(staged),'--kind',job['kind'],'--sample',job['sample'],'--preserve-old-called'],check=True,stdout=subprocess.DEVNULL)
         for src in [out,audit]:
             backup=src.with_name(src.name+'.before_reuse.gz')
             if not backup.exists():

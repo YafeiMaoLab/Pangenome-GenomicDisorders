@@ -1,4 +1,3 @@
-"""Export SD anchor mappings without changing calls or AF."""
 import csv
 import gzip
 import json
@@ -53,7 +52,6 @@ def anchor_mappings(run, sample, wanted):
                     continue
                 if len(v) != 10:
                     raise ValueError(f"Invalid mapping in {path}: {v}")
-                # AL_sim orders the IDs B,A but the coordinate groups A,B.
                 b, a = v[:2]
                 key = tuple(sorted((a, b)))
                 if key not in wanted:
@@ -66,7 +64,6 @@ def anchor_mappings(run, sample, wanted):
 
 
 def missing_rows(run, sample, missing):
-    """Keep paired mapping scores together when alignment evidence is missing."""
     if not missing:
         return
     mappings = anchor_mappings(run, sample, missing)
@@ -77,16 +74,16 @@ def missing_rows(run, sample, missing):
 
 
 def sample_table(root, run, sample, output):
-    directory = root / "final_results" / "samples"
+    directory = root / "samples" / sample
     status = {(r["A"], r["B"]): LABELS[r["status"]] for r in table(root / "samples" / sample / "completed.csv")}
     evidence = anchor_mappings(run, sample, status)
     with gzip.open(output, "wt") as f:
         write = csv.writer(f, delimiter="\t", lineterminator="\n").writerow
         write("A B sample status source A_chr A_start A_end A_sim B_chr B_start B_end B_sim".split())
-        with (directory / f"{sample}_SD.init").open() as stream:
+        with gzip.open(directory / "retained.tsv.gz", "rt") as stream:
             for row in csv.DictReader(stream, delimiter="\t"):
                 k = tuple(sorted((row["A"], row["B"])))
-                if row["identity"] == ".":  # Matrix placeholder, no alignment
+                if row["identity"] == ".":
                     continue
                 n = normalize(row)
                 write([*k, sample, status.get(k, "."), "SD" if k in status else "SD_EXTRA", *n["a"], n["pa"], *n["b"], n["pb"]])
@@ -114,7 +111,6 @@ def project(items, manifest, reference):
 
 
 def locations(item, gaps):
-    # Keep query bounds with each collinear chain to distinguish gaps from breaks.
     groups = defaultdict(list)
     for x, y, chrom, a, b, sign in sorted(item.segments):
         groups[chrom, sign].append((x, y, a, b))
@@ -172,7 +168,6 @@ def reference_table(root, manifest, ref, output, aliases=None, *, coords):
                 queries[sample][chrom].append(item)
     if queries:
         project(queries, manifest, ref)
-    # Rescan uncovered ends: the nearest node may lie outside the original anchor.
     pending = defaultdict(lambda: defaultdict(list))
     gaps = defaultdict(dict)
     for anchor, (sample, chrom, item) in anchors.items():

@@ -6,10 +6,14 @@ HERE = Path(workflow.basedir).resolve()
 sys.path.insert(0,str(HERE/'workflow/scripts'))
 from driver import load_config, effective_refine, discover, similarity_config, run_similarity, job_thread_args
 from finalize import finalize_sample, matrix
+from sd_overlap import export as export_sd
 import tasks
 import sample_annotation
 
-C = load_config(config, HERE)
+sys.path.insert(0, str(Path(workflow.basedir).resolve().parents[1]))
+from annotation_outputs import AnnotationOutputs
+RESULTS = AnnotationOutputs(config, "sd", Path.cwd(), "outdir")
+C = load_config(RESULTS.config, HERE)
 OUT = C['outdir']
 SAMPLES = C['samples']
 PY = C.get('python',sys.executable)
@@ -34,8 +38,15 @@ if MANIFEST:
 FINAL_FILES.extend(f"samples/{sample}_SD.init" for sample in SAMPLES)
 FINAL_OUTPUTS = [FINAL + "/" + name for name in FINAL_FILES]
 
+for name in FINAL_FILES:
+    RESULTS.add("final_results/" + name)
+for name in SAMPLES:
+    RESULTS.add(f"samples/{name}/SD.anchor_pairs.tsv.gz", core=True)
+RESULTS.add("overlap_groups.json", core=True)
+
 rule all:
-    input: FINAL_OUTPUTS, expand(ANCHORS, sample=SAMPLES)
+    default_target: True
+    input: list(RESULTS.files)
 
 rule configuration:
     output: OUT+'/config.effective.json'
@@ -99,6 +110,8 @@ if DISCOVERY.get('enabled',False):
     rule discovery:
         input:
             realigner=SCRIPT+'/refine_alignment.py',
+            clustering=[str(HERE/'workflow/Pan_SD/nonref_SD/scripts'/name)
+                        for name in ('anchor_clusters.py', 'dup_simi_json.py')],
             cfg=OUT+'/config.effective.json',
             similarity=[SIMILARITY_READY] if SIMILARITY else [],
             bubble=BUBBLE_FILES
@@ -203,12 +216,14 @@ rule final_sample:
         summary=rules.refine.output.summary,pairs=rules.refine.output.pairs,audit=rules.refine.output.audit,
         completed=OUT+'/pairwise/samples/{sample}.completed.csv',
         mappings=lambda w: [str(p) for _, p in mapping_files(C['run'], w.sample)],
-        code=[SCRIPT+'/finalize.py',SCRIPT+'/region_core.py',SCRIPT+'/sd_positions.py'],
+        code=[SCRIPT+'/finalize.py',SCRIPT+'/region_core.py',SCRIPT+'/sd_positions.py',SCRIPT+'/sd_overlap.py'],
         mask=[C["mask"]] if C["mask"] else []
     output:
-        sd=FINAL+'/samples/{sample}_SD.init',
+        sd=temp(OUT+'/samples/{sample}/retained.tsv.gz'),
+        links=OUT+'/samples/{sample}/overlap.json',
         completed=OUT+'/samples/{sample}/completed.csv',coords=OUT+'/samples/{sample}/PASS.coordinates.csv',
         audit=OUT+'/samples/{sample}/candidate_region_audit.jsonl.gz',summary=OUT+'/samples/{sample}/complete.json'
+    params: overlap=C["parameters"]["overlap_flag_min_fraction"]
     resources: mem_mb=8000
     run:
         finalize_sample(C,wildcards.sample,Path(OUT)/'samples'/wildcards.sample)
@@ -216,13 +231,22 @@ rule final_sample:
 rule matrix:
     input:
         rows=expand(OUT+'/samples/{sample}/completed.csv',sample=SAMPLES),
-        base=rules.pairwise.output.matrix,cfg=OUT+'/config.effective.json',code=SCRIPT+'/finalize.py'
+        links=expand(OUT+'/samples/{sample}/overlap.json',sample=SAMPLES),
+        base=rules.pairwise.output.matrix,cfg=OUT+'/config.effective.json',code=[SCRIPT+'/finalize.py',SCRIPT+'/sd_overlap.py']
     output:
-        af=FINAL+'/matrix/SD.with_AF.matrix'
+        af=FINAL+'/matrix/SD.with_AF.matrix',groups=OUT+'/overlap_groups.json'
     resources: mem_mb=8000
     run:
         matrix(C)
 
+
+rule export_sample:
+    input:
+        evidence=rules.final_sample.output.sd,links=rules.final_sample.output.links,
+        groups=rules.matrix.output.groups,code=SCRIPT+'/sd_overlap.py'
+    output: FINAL+'/samples/{sample}_SD.init'
+    run:
+        export_sd(OUT, wildcards.sample, output[0])
 
 rule sample_anchor_pairs:
     input:
@@ -245,3 +269,9 @@ if MANIFEST:
         run:
             reference_table(Path(FINAL), input.manifest, C['reference_samples'][0],
                             output[0], C.get('pair_key_aliases'), coords=input.coords)
+
+onstart:
+    RESULTS.start()
+
+EXPORT_INPUTS = FINAL_OUTPUTS + expand(ANCHORS, sample=SAMPLES) + [OUT + "/overlap_groups.json"]
+include: "../../publish_annotation.smk"

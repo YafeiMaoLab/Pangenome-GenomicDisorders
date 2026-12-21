@@ -1,4 +1,3 @@
-"""Extract fresh DUP candidates and project RepeatMasker calls to assembly coordinates."""
 import argparse
 import csv
 from pathlib import Path

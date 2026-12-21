@@ -1,4 +1,3 @@
-"""Recount CHM13 sequence at the integrated Other loci."""
 
 import argparse
 import csv
@@ -17,7 +16,7 @@ from Bio.Seq import Seq
 
 from recount_existing import patch_legacy
 from iteration_limit_policy import iteration_limit_info, limit_status
-from legacy.tr_motif import MOTIF
+from repeat_counting.tr_motif import MOTIF
 
 
 class ExpandedWindowLimit(Exception):
@@ -25,7 +24,6 @@ class ExpandedWindowLimit(Exception):
 
 
 def confirmed_zero(call, forward, reverse):
-    """Both searches finished without a match or a search-limit failure."""
     return (float(call[2]) == float(forward) == float(reverse) == 0
             and not call[-1]["invalidates_CN"])
 
@@ -56,7 +54,7 @@ def count_windows(rows, starts, ends, fasta, legacy_dir, result, sample, cache_s
     if cache_sequences:
         original = '''    T2TSeq = fa.fetch(region=row['chr']+":"+str(st)+"-"+str(en))
     ref=T2TSeq.upper()
-    if trans==2: ##chan2
+    if trans==2:
         ref=str(Seq(T2TSeq).reverse_complement())'''
         replacement = '''    key = (st, en, trans)
     if key not in sequence_cache:
@@ -87,8 +85,6 @@ def count_windows(rows, starts, ends, fasta, legacy_dir, result, sample, cache_s
         marker = 'alldflis=[]'
         if counter.count(marker) != 1:
             raise ValueError('Legacy result initialization changed')
-        # A call depends on motif, direction, expansion index and current locus.
-        # Clear at each locus; never reuse across distinct coordinates/contigs.
         wrapper = '''
 _uncached_generate = generate_motif_pos
 _window_cache = {}
@@ -157,7 +153,7 @@ def generate_motif_pos(iterid, trans, molis):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Recount CHM13 sequence at the integrated Other loci.')
     for name in ('catalog', 'fasta', 'legacy', 'output'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--limit', type=int)

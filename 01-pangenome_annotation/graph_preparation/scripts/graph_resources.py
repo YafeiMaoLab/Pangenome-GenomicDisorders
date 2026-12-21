@@ -1,4 +1,3 @@
-"""Build a node-sequence LMDB from the current run's GFA segments."""
 import sys
 from pathlib import Path
 import lmdb

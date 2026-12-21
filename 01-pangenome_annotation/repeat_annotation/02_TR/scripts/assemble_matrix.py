@@ -1,4 +1,3 @@
-"""Build one CN matrix from an ordered catalog and normalized sample calls."""
 import argparse
 from bisect import bisect_right
 from array import array
@@ -42,7 +41,7 @@ def reference_type(cn):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description='Build one CN matrix from an ordered catalog and normalized sample calls.')
     p.add_argument("--catalog", required=True)
     p.add_argument("--samples", required=True)
     p.add_argument("--panel", required=True)
@@ -133,7 +132,6 @@ def main():
                              *(row[k] for k in meta[2:]), *calls])
     temp.replace(args.output)
     if args.anchors:
-        # Stream one sample at a time before pooled overlap filtering.
         tmp = Path(args.anchors + ".tmp")
         with gzip.open(tmp, "wt", compresslevel=1) as f:
             writer = csv.writer(f, delimiter="\t", lineterminator="\n")

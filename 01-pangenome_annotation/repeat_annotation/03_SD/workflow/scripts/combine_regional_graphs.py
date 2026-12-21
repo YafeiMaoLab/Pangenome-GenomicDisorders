@@ -1,4 +1,3 @@
-"""Combine regional views of the same numeric-node graph for preprocessing."""
 import hashlib
 from pathlib import Path
 

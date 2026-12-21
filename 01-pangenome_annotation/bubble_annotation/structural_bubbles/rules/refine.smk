@@ -50,7 +50,7 @@ rule repair_re_gene_S_node: ##10 hours
         '''
 
 
-## 有几百个区域  需要不断循环直到所有样本都包含进去看是什么样子的
+## Iterate over the regions until all samples are included
 rule repair_gene_chrom_vali:
     input:
         repair_base_dir + "02_index_construction/bub_refine/{chr}/gene_path.OK"
@@ -72,7 +72,7 @@ rule repair_gene_chrom_vali:
         '''
 
 
-## 有几百个区域  需要不断循环直到所有样本都包含进去看是什么样子的
+## Iterate over the regions until all samples are included
 rule repair_gene_chrom_vali2:
     input:
         repair_base_dir + "02_index_construction/bub_refine/{chr}/01.refine.Snode.in.OK"
@@ -93,7 +93,7 @@ rule repair_gene_chrom_vali2:
 
 
 
-## 更新一下Sregional.node 同时生成现在的区域真正的边界
+## Update Sregional.node and report actual boundaries
 rule repair_gene_chrom_update:
     input:
         repair_base_dir + "02_index_construction/bub_refine/{chr}/02.refine.Snode.in.OK"
@@ -124,7 +124,7 @@ rule repair_gene_chrom_update:
 
 
 
-## 生成PATH_n/*path.dou.bef 并且过滤 罕见的边
+## Generate PATH_n/*path.dou.bef and filter rare edges
 rule repair_gene_chrom_update2:
     input:
         repair_base_dir + "02_index_construction/bub_refine/{chr}/03.updata.OK"
@@ -136,7 +136,7 @@ rule repair_gene_chrom_update2:
         mkdir -p {repair_base_dir}02_index_construction/bub_refine/{wildcards.chr}/PATH_n
         cd {repair_base_dir}02_index_construction/bub_refine/{wildcards.chr}/PATH
         if [[ -s ../GFA/n_out_update_filt ]]; then
-        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/process_bubble/refine_high_freseg_n.py --p {threads}
+        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/regions/split_refined_paths.py --p {threads}
         cd {repair_base_dir}02_index_construction/bub_refine/{wildcards.chr}/GFA
         {PYTHON_BIN:q} {repair_EDGE_FILTER} --f {repair_FILTER_F} --i ../PATH/pathin.1k.sim.END.init  --t {threads} --p ../PATH_n/ --g ./
         fi
@@ -182,7 +182,7 @@ rule repair_gene_sm_pathdoubef:
         mkdir -p filt_out_PATH
         if [[ -s refine.filt.gfa.reg.sim ]]; then
             test -s GFA/Sregional.node || {{ echo "Missing GFA/Sregional.node for nonempty repair windows" >&2; exit 1; }}
-        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/process_bubble/04.subregion_n_extend.py --t {threads}  --refnode "{repair_base_dir}01_preproc/spli_reg/{wildcards.chr}.posCHM.txt" --f {REFINE_SMALL_F} --n "{REF_AT}" --c {wildcards.chr} --l "{repair_base_dir}01_preproc/conti_path/al.can.pos.ori" --inipath "./PATH_n/" --cen {repair_cen_mask}
+        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/regions/extend_regions.py --t {threads}  --refnode "{repair_base_dir}01_preproc/spli_reg/{wildcards.chr}.posCHM.txt" --f {REFINE_SMALL_F} --n "{REF_AT}" --c {wildcards.chr} --l "{repair_base_dir}01_preproc/conti_path/al.can.pos.ori" --inipath "./PATH_n/" --cen {repair_cen_mask}
         else
             : > STA.END
         fi
@@ -190,7 +190,7 @@ rule repair_gene_sm_pathdoubef:
         '''
 
 
-rule repair_gene_com_spli:  ###spli的时候需要按照低频去生成
+rule repair_gene_com_spli:  ###Use low frequencies when splitting
     input:
         repair_base_dir + "02_index_construction/bub_refine/{chr}/{chr}_filt_expan.OK"
     output:
@@ -202,7 +202,7 @@ rule repair_gene_com_spli:  ###spli的时候需要按照低频去生成
         mkdir -p spli_out_PATH
         if [[ -s refine.filt.gfa.reg.sim ]]; then
             test -s GFA/Sregional.node || {{ echo "Missing GFA/Sregional.node for nonempty repair windows" >&2; exit 1; }}
-        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/process_bubble/05.spli.py \
+        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/regions/split_large_regions.py \
         --threads {threads} \
         --refnode {repair_base_dir}/01_preproc/spli_reg/{wildcards.chr}.posCHM.txt \
         --n "{REF_AT}" \
@@ -218,7 +218,7 @@ rule repair_gene_com_spli:  ###spli的时候需要按照低频去生成
 
 
 
-rule repair_gene_com_pathdoubef:  ###spli的时候需要按照低频去生成
+rule repair_gene_com_pathdoubef:  ###Use low frequencies when splitting
     input:
         repair_base_dir + "02_index_construction/bub_refine/{chr}/spli_lar.OK"
     output:
@@ -230,7 +230,7 @@ rule repair_gene_com_pathdoubef:  ###spli的时候需要按照低频去生成
         cd "{repair_base_dir}02_index_construction/bub_refine/{wildcards.chr}/"
         mkdir -p spli_out_PATH
         if [[ -s refine.filt.gfa.reg.sim && -n $(find spli_out_PATH -maxdepth 1 -type f -print -quit) ]]; then
-            {PYTHON_BIN:q} {repair_BUB_SCRIPT}/process_bubble/04.subregion_n_extend_lar_chan2.py \
+            {PYTHON_BIN:q} {repair_BUB_SCRIPT}/regions/extend_large_regions.py \
             --threads {threads} \
             --refnode {repair_base_dir}/01_preproc/spli_reg/{wildcards.chr}.posCHM.txt \
             --n "{REF_AT}" \
@@ -262,12 +262,12 @@ rule repair_filter_both_branches:
         cd "{repair_base_dir}02_index_construction/bub_refine/{wildcards.chr}/"
         mkdir -p log
         if [[ -s ./lar.STA ]]; then
-        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/refine_S_gfa_refine.py --threads {threads} --chr  {wildcards.chr} --i lar.STA
-        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/filter_path_pa_refine_filt_refine.py --t {threads} --f {PATH_MERGE} --chr  {wildcards.chr} --cen {repair_cen_mask} --i lar.STA
+        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/extract_subgraph_segments.py --threads {threads} --chr  {wildcards.chr} --i lar.STA
+        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/filter_region_paths.py --t {threads} --f {PATH_MERGE} --chr  {wildcards.chr} --cen {repair_cen_mask} --i lar.STA
         fi
         if [[ -s ./STA.END ]]; then
-        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/refine_S_gfa_refine.py --threads {threads} --chr  {wildcards.chr} --i STA.END
-        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/filter_path_pa_refine_filt_refine.py --t {threads} --f {PATH_MERGE} --chr  {wildcards.chr} --cen {repair_cen_mask} --i STA.END
+        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/extract_subgraph_segments.py --threads {threads} --chr  {wildcards.chr} --i STA.END
+        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/filter_region_paths.py --t {threads} --f {PATH_MERGE} --chr  {wildcards.chr} --cen {repair_cen_mask} --i STA.END
         fi
         touch  3.filter.OK
         '''
@@ -284,8 +284,8 @@ rule repair_process_dup_path:
         '''
         cd "{repair_base_dir}02_index_construction/bub_refine/{wildcards.chr}/"
         if [[ -s STA.END || -s lar.STA ]]; then
-        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/process_bubble/03.dup_process_refine.py  --t {threads} --chr {wildcards.chr}  && \
-        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/filter_path_pa_refine_filt_dup_refine.py --f {PATH_MERGE} --t {threads} --chr {wildcards.chr}  --cen {repair_cen_mask}
+        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/regions/cluster_duplications.py  --t {threads} --chr {wildcards.chr}  && \
+        {PYTHON_BIN:q} {repair_BUB_SCRIPT}/filter_duplication_paths.py --f {PATH_MERGE} --t {threads} --chr {wildcards.chr}  --cen {repair_cen_mask}
         fi
         touch  4.process_dup.OK
         '''
@@ -293,5 +293,3 @@ rule repair_process_dup_path:
 
 
 
-
-####generate blocks

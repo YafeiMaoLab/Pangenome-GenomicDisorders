@@ -1,4 +1,3 @@
-"""SD matrix backfill using directional pairwise coverage, without REF projection."""
 from pathlib import Path
 import json
 import subprocess

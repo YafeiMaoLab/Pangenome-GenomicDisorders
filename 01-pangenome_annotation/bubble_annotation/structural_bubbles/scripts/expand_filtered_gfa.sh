@@ -1,6 +1,4 @@
 filename=$1
-# filename="refine.filt.gfa.reg"
-# gfabase=$3
 ref=$2
 befst1=0
 befen1=0

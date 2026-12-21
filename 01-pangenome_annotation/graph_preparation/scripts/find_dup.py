@@ -132,50 +132,6 @@ def process_chr(chrom, input_file, dup_index):
             block_sample = get_block_sample(qc, qs, qe, qnodes, records)
             ratio = len(qnodes) / len(rnodes) if rnodes else 0
             results.append([dup_id, copy_id, block_sample, rc, rs, re_, re_ - rs, qc, qs, qe, qe - qs, len(rnodes), len(qnodes), ratio])
-    # print("\nREF DUP blocks")
-    # for c,start,end,nodes in ref_blocks:
-    #     print(c,start,end,end-start,len(nodes))
-    # print("\nQUERY DUP blocks")
-    # for c,start,end,nodes in query_blocks:
-    #     print(c,start,end,end-start,len(nodes))
-    # plot_records=[x for x in records if x["rs"] is not None and x["qe"]>=qstart and x["qs"]<=qend]
-    # plot_records.sort(key=lambda x:(x["rs"],x["re"]))
-    # node_id={}
-    # node_order=[]
-    # for x in plot_records:
-    #     if x["node"] not in node_id:
-    #         node_id[x["node"]]=len(node_order)+1
-    #         node_order.append(x["node"])
-    # normal_x=[]
-    # normal_y=[]
-    # dup_x=[]
-    # dup_y=[]
-    # for x in plot_records:
-    #     q=(x["qs"]+x["qe"])/2
-    #     y=node_id[x["node"]]
-    #     if x["node"] in dup_nodes:
-    #         dup_x.append(q)
-    #         dup_y.append(y)
-    #     else:
-    #         normal_x.append(q)
-    #         normal_y.append(y)
-    # fig,ax=plt.subplots(figsize=(16,8))
-    # ax.scatter(normal_x,normal_y,s=1,label="Single",rasterized=True)
-    # ax.scatter(dup_x,dup_y,s=2,label="Duplicated",rasterized=True)
-    # block_y=-0.04*len(node_order)
-    # for c,start,end,nodes in query_blocks:
-    #     if end<qstart or start>qend:
-    #         continue
-    #     ax.plot([max(start,qstart),min(end,qend)],[block_y,block_y],linewidth=5,color="#F28E2B")
-    # ax.axhline(0,linewidth=0.8)
-    # ax.set_xlim(qstart,qend)
-    # ax.set_xlabel("Query position")
-    # ax.set_ylabel("REF node order")
-    # ax.set_title(f"{sample} {chrom}  DUP range: {qstart:,}-{qend:,}  gap <= {MAX_GAP:,} bp")
-    # ax.legend()
-    # plt.tight_layout()
-    # plt.show()
-    # plt.close(fig)
     return results, dup_index
 
 if not os.path.isdir(input_dir):

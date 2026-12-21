@@ -1,4 +1,3 @@
-"""Materialize legacy-format inputs and point TE at the current regional run."""
 import csv
 import gzip
 import json
@@ -42,7 +41,6 @@ with gzip.open(source['ref_te'],'rt') if source['ref_te'].endswith('.gz') else o
             if line.strip() and not line.startswith('#'):
                 contig, sep, annotation = line.partition('\t')
                 f.write(reference_names.get(contig, contig) + sep + annotation)
-# Normalize reference contig names to the graph paths used by TE annotations.
 mask = work / 'reference.mask.bed'
 with mask.open('w') as out:
     if source.get('mask'):
@@ -68,7 +66,6 @@ if missing:
 anchors = Path(graph['anchor_root'])
 flat = work/'graph_anchor'
 flat.mkdir(exist_ok=True)
-# The original TE anchor consumers expect a single directory of path BED files.
 for chrom in chroms:
     for bed in sorted((anchors/chrom).glob('*.bed')):
         dest = flat/bed.name
@@ -88,15 +85,14 @@ if fasta.name != 'FA':
 else:
     data_dir = fasta.parent
 cfg.pop('pairwise', None)
-vendor = Path(__file__).resolve().parents[1] / 'vendor'
-# Internal defaults for the original annotation scripts.
+scripts = Path(__file__).resolve().parent
 legacy_defaults = dict(name=Path(source['graph']).parent.name, threads=30,
                        reg='all', dup_coordinates='contig')
 cfg['legacy'] = {**legacy_defaults, **cfg.get('legacy', {})}
-cfg['legacy'].update(script_dir=str(vendor / 'sd_helpers'),
-                     te_scripts=str(vendor / 'te_helpers'),
-                     graph_te_script=str(vendor / 'te_extract/graph_TE_addDEL_panTE.py'),
-                     sequence_script=str(vendor / 'te_extract/gene_seq.py'))
+cfg['legacy'].update(script_dir=str(scripts / 'path_processing'),
+                     te_scripts=str(scripts / 'extraction'),
+                     graph_te_script=str(scripts / 'extraction/graph_TE_addDEL_panTE.py'),
+                     sequence_script=str(scripts / 'extraction/gene_seq.py'))
 cfg['legacy'].update(candi_dir=str(pre.parent), base_dir=str(work/'legacy'),
                      data_dir=str(data_dir), sam_list=str(work/'samlis.txt'),
                      chromosomes=chroms, reg='all', RM=str(reference), TRF=source['ref_trf'],

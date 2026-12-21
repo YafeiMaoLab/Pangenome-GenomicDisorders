@@ -20,7 +20,6 @@ def main():
 
     out = []
     for chrom, ivs in chrom_dict.items():
-        # start升序，end降序
         ivs_sorted = sorted(ivs, key=lambda x: (x[1], -x[2]))
         keep = []
         max_end = -1

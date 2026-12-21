@@ -1,4 +1,3 @@
-"""Split native graph caller output without the historical CN==1 exclusion."""
 import argparse
 import csv
 from pathlib import Path
@@ -10,7 +9,7 @@ INS_FIELDS = ("record_id", "sample", "bed", "motif", "nodes", "ins_id", "ref_chr
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description='Split native graph caller output without the historical CN==1 exclusion.')
     for name in ("source", "anchors", "output"):
         p.add_argument("--" + name, type=Path, required=True)
     p.add_argument("--chrom", required=True)

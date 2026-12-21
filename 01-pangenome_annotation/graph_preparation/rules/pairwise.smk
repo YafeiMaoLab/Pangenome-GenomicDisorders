@@ -1,5 +1,5 @@
 PAIR_OUT = Path(OUT) / "pairwise"
-PAIR_SCRIPTS = PACKAGE / "vendor/pairwise"
+PAIR_SCRIPTS = PACKAGE / "scripts/pairwise"
 PAIR_CHROMS = CHROMS
 PAIR_REGIONS = PRE + "/conti_path/al.can.pos"
 PAIR_ANCHOR = OUT + "/graph_anchor/{chr}"

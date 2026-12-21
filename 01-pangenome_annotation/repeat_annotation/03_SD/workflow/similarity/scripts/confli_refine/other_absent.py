@@ -5,7 +5,6 @@ from collections import defaultdict
 
 import warnings
 
-# 忽略所有警告
 warnings.filterwarnings('ignore')
 
 parser = argparse.ArgumentParser(description='Pan-VNTR')
@@ -14,8 +13,8 @@ parser.add_argument('--dot', help='chromosome name')
 parser.add_argument('--corres', help='chromosome name')
 args = parser.parse_args()
 
-df = pd.read_csv(args.fill,sep="\t", index_col=0)  #"reg.out_n"
-dfn = pd.read_csv(args.dot,sep="\t",header=None)  #"combined.al"
+df = pd.read_csv(args.fill,sep="\t", index_col=0)
+dfn = pd.read_csv(args.dot,sep="\t",header=None)
 refinit = pd.read_csv(args.corres,sep="\t",header=None)
 refinit_dict = refinit.groupby(0)[1].apply(list).to_dict()
 df=df[['0','6']]

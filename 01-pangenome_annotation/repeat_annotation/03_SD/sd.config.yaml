@@ -4,8 +4,11 @@ max_job_threads: 4
 parameters:
   window_size: 1000
   window_step: 500
+  overlap_flag_min_fraction: 0.5  # Both ends must exceed this fraction of the shorter interval.
 discovery:
   config:
     threads: 30
   similarity:
     enabled: true
+
+keep_core_intermediates: false

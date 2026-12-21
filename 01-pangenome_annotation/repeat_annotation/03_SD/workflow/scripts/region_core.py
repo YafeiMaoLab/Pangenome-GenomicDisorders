@@ -23,7 +23,6 @@ def overlap(idx,s,e):
  starts,ends=idx;i=bisect.bisect_left(starts,e)-1
  return i>=0 and ends[i]>s
 def write_discovery_mask(source, target, reference):
-    """Bedtools requires exact contig names, including graph prefixes."""
     intervals = readbed(Path(source)) if source else {}
     with open(target, "w") as bed:
         for chrom, (starts, ends) in intervals.items():

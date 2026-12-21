@@ -4,9 +4,8 @@ data<-fread("rm_inter_higncov")
 if(nrow(data) == 0){
   df <- data.frame()
   fwrite(df, "ALL.HIGHCOV.RMTRF", sep = "\t", col.names = FALSE)
-  quit(save = "no", status = 0)  # 正确的退出命令
+  quit(save = "no", status = 0)
 }
-
 colnames(data)<-c("rmtrfCHR","rmtrfs","rmtrfe","highcovrefc","highcovrefs","highcovrefe","highcovsamc","highcovsams","highcovsame")
 data$sams=0
 data$same=0
@@ -48,6 +47,6 @@ if(nrow(refi[refi$lefns-refi$lefne>0,])!=0){print("NO!!");break}
 }
 end=rbind(save_data,save1)
 df=end[,c("highcovsamc","highcovsams","highcovsame","highcovsamc","lefns","lefne")]
-options(scipen = 999)  # 禁用科学计数法
+options(scipen = 999)
 df$lefns[df$lefns < 0] <- 1
-fwrite(df,"ALL.HIGHCOV.RMTRF",sep="\t",col.names=FALSE) ##这里左边为样本的区域A 右边为样本该区域下的repeatsB
+fwrite(df,"ALL.HIGHCOV.RMTRF",sep="\t",col.names=FALSE)

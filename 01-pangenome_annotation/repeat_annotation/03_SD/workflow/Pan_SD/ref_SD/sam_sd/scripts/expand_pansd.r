@@ -1,12 +1,12 @@
 library(data.table)
 library(dplyr)
 args <- commandArgs(trailingOnly = TRUE)
-data<-fread(args[1],header=FALSE,sep="\t") ##"lefin"
-fai<-fread(args[2]) ##"/home/jmhan/pangenome/WGSfea/allW/APG3allW/scripts/process/HG00438_Pat/t2tsdminimap/HG00438_Pat.fa.fai"
+data<-fread(args[1],header=FALSE,sep="\t")
+fai<-fread(args[2])
 fai<-fai[,c(1,2)]
 colnames(fai)<-c("pairchr","pairlen")
 result <- data %>%
-group_by(V1,V2,V3,V4,V5,V6,V7,V8) %>%  # 将 V4 直接用作列名
+group_by(V1,V2,V3,V4,V5,V6,V7,V8) %>%
 summarize(
   rmtrf_s =min(V10),
   rmtrf_e = max(V11),

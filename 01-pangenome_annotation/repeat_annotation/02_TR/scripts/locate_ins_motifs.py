@@ -1,9 +1,3 @@
-"""Recover precise TRF hit intervals inside INS graph-node regions.
-
-The input is the original record manifest used by build_ins_node_catalog.py.
-Multiple motifs sharing a region share sequence extraction and one TRF call.
-All original records and unmatched candidate motifs remain in the audit output.
-"""
 
 import argparse
 import csv
@@ -17,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pysam
-from legacy.tr_motif import keep_trf_hit, TRF_ARGS
+from repeat_counting.tr_motif import keep_trf_hit, TRF_ARGS
 
 from build_ins_node_catalog import load_records
 from integrate import canonical
@@ -126,7 +120,7 @@ def process_region(task, args, fastas, anchor_indexes):
     return hits, audit
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Recover precise TRF hit intervals inside INS graph-node regions.\n\nThe input is the original record manifest used by build_ins_node_catalog.py.\nMultiple motifs sharing a region share sequence extraction and one TRF call.\nAll original records and unmatched candidate motifs remain in the audit output.\n')
     for name in ('records', 'samples', 'outdir'):
         parser.add_argument('--'+name, type=Path, required=True)
     parser.add_argument('--trf', default='/home/jmhan/miniconda3/bin/trf')
@@ -145,7 +139,6 @@ def main():
         fastas[row['sample']] = row['fasta']
     groups = defaultdict(list)
     for row in records:
-        # These groups share reads only. Every hit below retains its own interval.
         groups[row['sample'], row['bed'], row['start'], row['end']].append(row)
     args.outdir.mkdir(parents=True, exist_ok=True)
     by_bed = defaultdict(list)

@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+import argparse
+import copy
+import csv
+import gzip
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+MODULES = {
+    'preprocess': ('graph_preparation', None),
+    'te': ('repeat_annotation/01_TE', 'te.config.yaml'),
+    'sd': ('repeat_annotation/03_SD', 'sd.config.yaml'),
+    'tr': ('repeat_annotation/02_TR', 'tr.config.yaml'),
+    'simple': ('bubble_annotation/simple_bubbles', 'simple.config.yaml'),
+    'bubble': ('bubble_annotation/structural_bubbles', 'bub.config.yaml'),
+}
+RUN_STAGES = [stage for stage in MODULES if stage != 'simple']
+OUTPUTS = {'preprocess': 'preprocess', 'te': 'TE', 'sd': 'SD', 'tr': 'TR', 'simple': 'simple_bubbles', 'bubble': 'structural_bubbles'}
+INPUTS = {'gfa': 'graph_gfa', 'vcf': 'vcf', 'samples': 'samples', 'chromosomes': 'chromosomes',
+          'assembly_fasta_dir': 'assembly_fasta_dir', 'reference_repeatmasker': 'reference_repeatmasker',
+          'reference_trf': 'reference_trf', 'sd_kmer_db': 'sd_kmer_db', 'mask': 'mask'}
+REQUIRED = {'te': ('assembly_fasta_dir', 'reference_repeatmasker', 'reference_trf'),
+            'sd': ('assembly_fasta_dir', 'reference_repeatmasker', 'reference_trf', 'sd_kmer_db'),
+            'tr': ('assembly_fasta_dir', 'reference_trf'), 'simple': (), 'bubble': ()}
+
+
+def positive(value):
+    result = int(value)
+    if result < 1:
+        raise argparse.ArgumentTypeError('must be a positive integer')
+    return result
+
+
+def fraction(value):
+    result = float(value)
+    if not 0 <= result <= 1:
+        raise argparse.ArgumentTypeError('must be between 0 and 1')
+    return result
+
+
+def parser():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog='Examples:\n  %(prog)s run --steps te tr --shared /path/to/preprocessing --outdir run --cores 16\n'
+               '  %(prog)s tr --shared /path/to/preprocessing --outdir run --tr-overlap 0.5\n'
+               '  %(prog)s run --help')
+    sub = p.add_subparsers(dest='command', required=True)
+    descriptions = {
+        'run': 'Run preprocessing and selected annotations in workflow order',
+        'preprocess': 'Prepare shared graph inputs',
+        'te': 'Annotate transposable elements',
+        'tr': 'Annotate tandem repeats',
+        'sd': 'Annotate segmental duplications',
+        'bubble': 'Annotate structurally complex bubbles',
+        'simple': 'Run simple bubbles separately using completed preprocessing',
+    }
+    for name in ['run', *MODULES]:
+        description = descriptions[name]
+        q = sub.add_parser(name, help=description, description=description)
+        q.add_argument('--outdir', required=True, type=Path, help='Run directory; each stage gets its own subdirectory')
+        q.add_argument('--shared', type=Path, help='Shared graph directory (default: OUTDIR/preprocess). Include preprocess to create it, omit preprocess to reuse it.')
+        q.add_argument('--cores', type=positive, default=8, help='Total Snakemake cores (default: 8)')
+        q.add_argument('--snakemake', help='Snakemake executable; defaults to the active Python environment')
+        q.add_argument('--dry-run', '-n', action='store_true', help='Ask Snakemake to build the DAG without running jobs')
+        q.add_argument('--plan', action='store_true', help='Print commands and generated configuration without writing or running anything')
+        if name in ('run', 'te', 'tr', 'sd', 'bubble'):
+            q.add_argument('--keep-core-intermediates', action='store_true', help='Keep selected evidence for TE, TR, SD and structural bubbles')
+        q.add_argument('--keep-going', action='store_true', help='Continue independent jobs within a stage after a job fails')
+        q.add_argument('--forceall', action='store_true', help='Force all jobs in each selected workflow to rerun')
+        q.add_argument('--set', action='append', default=[], metavar='STAGE.KEY=VALUE',
+                       help='Additional analysis parameter, e.g. tr.motif.gap_tolerance=0.4; repeat as needed')
+        if name == 'run':
+            q.add_argument('--steps', nargs='+', choices=RUN_STAGES, default=RUN_STAGES,
+                           help='Default: preprocess te sd tr bubble. Run simple bubbles separately with GraphAnno simple')
+        if name in ('run', 'preprocess'):
+            group = q.add_argument_group('Preprocessing inputs (recorded once for downstream annotation)')
+            for option in INPUTS:
+                group.add_argument('--' + option.replace('_', '-'), type=Path,
+                                   help='GFA (plain or .gz)' if option == 'gfa' else None)
+            group.add_argument('--dataset', help='Metadata label; defaults to the run directory name')
+            group.add_argument('--reference-name', help='Default: infer from the reference row in --samples')
+            group.add_argument('--reference-haplotype', help='Default: infer from the reference row in --samples')
+        group = q.add_argument_group('Common annotation parameters')
+        if name == 'simple':
+            group.add_argument('--simple-satellite-bed', type=Path, help='Optional legacy override for the shared mask')
+            group.add_argument('--simple-fasta-dir', type=Path, help='Override the recorded assembly FASTA directory')
+        if name in ('run', 'tr'):
+            group.add_argument('--tr-overlap', type=fraction, help='TR deduplication fraction (default: 0.5)')
+            group.add_argument('--tr-ignore-cn-order', dest='tr_require_cn_order', action='store_false',
+                               default=None, help='Deduplicate TRs without requiring consistent CN ordering')
+            group.add_argument('--tr-overlap-flag', type=fraction, help='TR overlap labeling fraction (default: 0.5)')
+        for stage in ('sd', 'bubble'):
+            if name not in ('run', stage):
+                continue
+            group.add_argument('--' + stage + '-window-size', type=positive)
+            group.add_argument('--' + stage + '-window-step', type=positive)
+        if name in ('run', 'bubble'):
+            group.add_argument('--bubble-low-support', type=fraction)
+            group.add_argument('--bubble-high-support', type=fraction)
+            group.add_argument('--bubble-block-size', type=positive, help='Sets both block_size and path_merge')
+    return p
+
+
+def absolute(path):
+    return path.expanduser().resolve()
+
+
+def load_template(stage):
+    try:
+        import yaml
+    except ImportError as error:
+        raise ValueError('PyYAML is required. Activate the com_decom environment.') from error
+    directory, template = MODULES[stage]
+    return yaml.safe_load((ROOT / directory / template).read_text())
+
+
+def reference(args):
+    with absolute(args.samples).open(newline='') as stream:
+        reader = csv.DictReader(stream, delimiter='\t')
+        if not {'genome', 'haplotype', 'role', 'sample'} <= set(reader.fieldnames or []):
+            raise ValueError('--samples requires sample, genome, haplotype, role columns')
+        refs = [r for r in reader if r['role'] == 'reference']
+    if len(refs) != 1:
+        raise ValueError('--samples must have exactly one reference row')
+    ref = {'name': refs[0]['genome'], 'haplotype': refs[0]['haplotype']}
+    for option, field in [('reference_name', 'name'), ('reference_haplotype', 'haplotype')]:
+        value = getattr(args, option)
+        if value is not None and str(value) != ref[field]:
+            raise ValueError('--' + option.replace('_', '-') + ' does not match the reference row')
+    return ref
+
+
+def apply_overrides(configs, overrides):
+    roots = {'te': 'te_parameters', 'tr': 'tr_parameters'}
+    protected = {'output_dir', 'outdir', 'shared_output_dir', 'shared_preprocess', 'shared_preprocess_config',
+                 'inputs', 'reference', 'dataset', 'samples', 'chromosomes', 'mask', 'satellite_bed', 'assembly_fasta_dir'}
+    for spec in overrides:
+        key, separator, raw = spec.partition('=')
+        stage, dot, path = key.partition('.')
+        if not separator or not dot or stage not in configs or not path:
+            raise ValueError('Use --set SELECTED_STAGE.KEY=VALUE: ' + spec)
+        keys = path.split('.')
+        if any(not k or k.startswith('_') for k in keys) or keys[0] in protected:
+            raise ValueError('Input paths and workflow identity must use the named CLI options: ' + key)
+        if stage in roots and keys[0] != 'keep_core_intermediates':
+            if keys[0] == roots[stage]:
+                keys = keys[1:]
+            config = configs[stage].setdefault(roots[stage], {})
+        else:
+            config = configs[stage]
+        if not keys:
+            raise ValueError('Specify a parameter, not an entire section: ' + key)
+        # Resolve only paths present in the installed workflow template. This catches typos.
+        for part in keys[:-1]:
+            if part not in config or not isinstance(config[part], dict):
+                raise ValueError('Unknown parameter section: ' + key)
+            config = config[part]
+        if keys[-1] not in config:
+            raise ValueError('Unknown parameter: ' + key)
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError:
+            value = raw
+        old = config[keys[-1]]
+        if isinstance(old, bool):
+            valid = isinstance(value, bool)
+        elif isinstance(old, int):
+            valid = isinstance(value, int) and not isinstance(value, bool)
+        elif isinstance(old, float):
+            valid = isinstance(value, (int, float)) and not isinstance(value, bool)
+        else:
+            valid = isinstance(value, type(old))
+        if not valid:
+            raise ValueError('Wrong value type for ' + key)
+        config[keys[-1]] = value
+
+
+def make_plan(args):
+    selected = args.steps if args.command == 'run' else [args.command]
+    if len(selected) != len(set(selected)):
+        raise ValueError('Do not repeat a stage in --steps')
+    steps = [s for s in MODULES if s in selected]
+    out = absolute(args.outdir)
+    if any(c.isspace() for c in str(out)):
+        raise ValueError('--outdir cannot contain whitespace (existing workflow requirement)')
+    shared = absolute(args.shared) if args.shared else out / OUTPUTS['preprocess']
+    if shared == out or any(shared == out / OUTPUTS[s] for s in steps if s != 'preprocess'):
+        raise ValueError('Preprocessing and annotation output directories must be separate')
+    supplied = {k: str(absolute(getattr(args, k))) for k in INPUTS if getattr(args, k, None) is not None}
+    if 'preprocess' not in steps:
+        if supplied or any(getattr(args, k, None) for k in ('dataset', 'reference_name', 'reference_haplotype')):
+            raise ValueError('Raw inputs belong to preprocess; annotations inherit them from --shared')
+        manifest = shared / 'graph_preprocess.json'
+        if not manifest.is_file():
+            raise ValueError('Completed preprocessing not found: ' + str(manifest))
+        raw = json.loads(manifest.read_text())['raw_inputs']
+    else:
+        missing = [k for k in ('gfa', 'vcf', 'samples', 'chromosomes') if k not in supplied]
+        if missing:
+            raise ValueError('Preprocessing requires: ' + ', '.join('--' + k for k in missing))
+        for k, value in supplied.items():
+            if not Path(value).exists():
+                raise ValueError('Input does not exist (--' + k.replace('_', '-') + '): ' + value)
+        if args.assembly_fasta_dir and not absolute(args.assembly_fasta_dir).is_dir():
+            raise ValueError('--assembly-fasta-dir must be a directory')
+        raw = {INPUTS[k]: v for k, v in supplied.items()}
+    for stage in steps:
+        if stage == 'preprocess':
+            continue
+        missing = [key for key in REQUIRED[stage] if not raw.get(key)]
+        if missing:
+            raise ValueError(stage + ' requires preprocessing inputs: ' + ', '.join(missing))
+        for key in REQUIRED[stage]:
+            if not Path(raw[key]).exists():
+                raise ValueError('Recorded preprocessing input is unavailable: ' + str(raw[key]))
+    configs = {}
+    if 'preprocess' in steps:
+        configs['preprocess'] = dict(dataset=args.dataset or out.name, output_dir=str(shared),
+            reference=reference(args), inputs=copy.deepcopy(raw), execution={'python': sys.executable, 'bcftools': 'bcftools'},
+            threads={'preprocess_alignment': 4, 'preprocess_orientation': 30})
+        if raw['graph_gfa'].endswith('.gz'):
+            configs['preprocess']['inputs']['graph_gfa'] = str(out / 'inputs' / 'graph.gfa')
+    for stage in steps:
+        if stage == 'preprocess':
+            continue
+        config = load_template(stage)
+        if stage == 'bubble':
+            for key in ('shared_preprocess_config', 'reference', 'inputs'):
+                config.pop(key, None)
+            config['shared_preprocess'] = str(shared)
+            config['output_dir'] = str(out / OUTPUTS[stage])
+        elif stage == 'simple':
+            assemblies = args.simple_fasta_dir or raw.get('assembly_fasta_dir')
+            if not assemblies or not absolute(Path(assemblies)).is_dir():
+                raise ValueError('Missing assembly FASTAs. Supply --simple-fasta-dir')
+            config.update(shared_output_dir=str(shared), output_dir=str(out / OUTPUTS[stage]))
+            if args.simple_fasta_dir:
+                config['assembly_fasta_dir'] = str(absolute(args.simple_fasta_dir))
+            if args.simple_satellite_bed:
+                mask = absolute(args.simple_satellite_bed)
+                if not mask.is_file():
+                    raise ValueError('Missing mask file: ' + str(mask))
+                config['satellite_bed'] = str(mask)
+        elif stage == 'sd':
+            config['shared_output_dir'] = str(shared)
+            config['outdir'] = str(out / OUTPUTS[stage])
+        else:
+            config = {key: value for key, value in config.items() if key in {'te_parameters', 'tr_parameters', 'keep_core_intermediates'}}
+            config.update(shared_output_dir=str(shared), output_dir=str(out / OUTPUTS[stage]))
+        configs[stage] = config
+    options = [('tr_overlap_flag', 'tr', ('tr_parameters', 'overlap', 'overlap_flag_min_fraction')),
+               ('tr_require_cn_order', 'tr', ('tr_parameters', 'overlap', 'require_cn_order')),
+               ('tr_overlap', 'tr', ('tr_parameters', 'overlap', 'min_fraction')),
+               ('sd_window_size', 'sd', ('parameters', 'window_size')), ('sd_window_step', 'sd', ('parameters', 'window_step')),
+               ('bubble_window_size', 'bubble', ('parameters', 'window_size')), ('bubble_window_step', 'bubble', ('parameters', 'window_step')),
+               ('bubble_low_support', 'bubble', ('parameters', 'low_support')), ('bubble_high_support', 'bubble', ('parameters', 'high_support')),
+               ('bubble_block_size', 'bubble', ('parameters', 'block_size'))]
+    for option, stage, path in options:
+        value = getattr(args, option, None)
+        if value is None:
+            continue
+        if stage not in configs:
+            raise ValueError('--' + option.replace('_', '-') + ' requires the ' + stage + ' stage')
+        target = configs[stage]
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+        if option == 'bubble_block_size':
+            target['path_merge'] = value
+    if getattr(args, 'keep_core_intermediates', False):
+        for stage in configs.keys() & {'te', 'tr', 'sd', 'bubble'}:
+            configs[stage]['keep_core_intermediates'] = True
+    apply_overrides(configs, args.set)
+    executable = args.snakemake
+    if not executable:
+        local = Path(sys.executable).with_name('snakemake')
+        executable = str(local) if local.is_file() else shutil.which('snakemake') or 'snakemake'
+    elif '/' in executable:
+        executable = str(absolute(Path(executable)))
+    commands = {}
+    for stage in steps:
+        command = [executable, '-s', str(ROOT / MODULES[stage][0] / 'Snakefile'),
+                   '--configfile', str(out / 'configs' / (stage + '.json')), '--cores', str(args.cores), '--rerun-incomplete']
+        for option, flag in [('dry_run', '--dry-run'), ('keep_going', '--keep-going'), ('forceall', '--forceall')]:
+            if getattr(args, option):
+                command.append(flag)
+        commands[stage] = command
+    return dict(outdir=str(out), shared=str(shared), steps=steps, configurations=configs, commands=commands)
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
+    if path.exists() and path.read_text() == text:
+        return
+    temporary = path.with_suffix(path.suffix + '.tmp')
+    temporary.write_text(text)
+    temporary.replace(path)
+
+
+def decompress_graph(args, plan):
+    if 'preprocess' not in plan['steps'] or not str(args.gfa).endswith('.gz'):
+        return
+    source = absolute(args.gfa)
+    target = Path(plan['configurations']['preprocess']['inputs']['graph_gfa'])
+    fingerprint = dict(source=str(source), size=source.stat().st_size, mtime_ns=source.stat().st_mtime_ns)
+    metadata = target.with_suffix('.source.json')
+    if target.exists() and metadata.exists() and json.loads(metadata.read_text()) == fingerprint:
+        return
+    if target.exists():
+        raise ValueError('Staged GFA differs from the supplied input; choose a fresh --outdir: ' + str(target))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix('.gfa.tmp')
+    print('Decompressing graph:', source, flush=True)
+    try:
+        with gzip.open(source, 'rb') as src, temporary.open('wb') as dst:
+            shutil.copyfileobj(src, dst)
+        temporary.replace(target)
+        write_json(metadata, fingerprint)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def run_command(command, cwd, log):
+    print('$ ' + shlex.join(command), flush=True)
+    env = os.environ.copy()
+    executable = shutil.which(command[0])
+    if executable:
+        env['PATH'] = str(Path(executable).resolve().parent) + os.pathsep + env.get('PATH', '')
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open('a') as stream:
+        stream.write('\n$ ' + shlex.join(command) + '\n')
+        stream.flush()
+        process = subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        try:
+            for line in process.stdout:
+                print(line, end='', flush=True)
+                stream.write(line)
+            result = process.wait()
+        except BaseException:
+            os.killpg(process.pid, signal.SIGTERM)
+            process.wait()
+            raise
+    if result:
+        raise subprocess.CalledProcessError(result, command)
+
+
+def execute(args, plan):
+    if args.plan:
+        print(json.dumps(plan, indent=2, ensure_ascii=False))
+        return
+    out = Path(plan['outdir'])
+    executable = plan['commands'][plan['steps'][0]][0]
+    if not shutil.which(executable):
+        raise ValueError('Snakemake not found. Activate com_decom or pass --snakemake.')
+    decompress_graph(args, plan)
+    for stage, config in plan['configurations'].items():
+        write_json(out / 'configs' / (stage + '.json'), config)
+    write_json(out / 'run_plan.json', plan)
+    for stage in plan['steps']:
+        if stage != 'preprocess' and not (Path(plan['shared']) / 'graph_preprocess.json').is_file():
+            if args.dry_run:
+                print('Deferred dry-run of ' + stage + ': preprocessing must finish first. Command: ' +
+                      shlex.join(plan['commands'][stage]), flush=True)
+                continue
+            raise ValueError('Preprocessing did not produce graph_preprocess.json')
+        run_command(plan['commands'][stage], out, out / 'logs' / (stage + '.log'))
+    print(('Dry-run finished. ' if args.dry_run else 'Finished. ') + 'Run directory: ' + str(out), flush=True)
+
+
+def main(argv=None):
+    p = parser()
+    args = p.parse_args(argv)
+    try:
+        execute(args, make_plan(args))
+    except (ValueError, OSError, KeyError) as error:
+        p.exit(2, 'Error: ' + str(error) + '\n')
+    except subprocess.CalledProcessError as error:
+        p.exit(error.returncode if error.returncode > 0 else 1, 'Workflow failed; see --outdir/logs/.\n')
+    except KeyboardInterrupt:
+        p.exit(130, 'Interrupted. Rerun the same command to resume.\n')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

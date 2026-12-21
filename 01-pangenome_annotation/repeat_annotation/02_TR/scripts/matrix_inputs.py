@@ -1,4 +1,3 @@
-"""Prepare the per-class catalogs and sample-call manifests for matrix assembly."""
 import csv
 from pathlib import Path
 import subprocess

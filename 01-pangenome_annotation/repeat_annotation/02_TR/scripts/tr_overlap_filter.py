@@ -1,4 +1,3 @@
-"""Select longer TRs across all discovery classes after quality filtering."""
 import argparse
 import csv
 import gzip
@@ -37,7 +36,6 @@ def collect(raw, work):
             raise ValueError("Inconsistent sample panels")
         for row in records(raw / f"{kind}.CN.tsv.gz"):
             uid = row["TR_id"]
-            # A non-TR (CN <2 throughout) cannot suppress a retained TR.
             if not has_repeat(row[n] for n in names):
                 continue
             if uid in sources:
@@ -69,7 +67,6 @@ def collect(raw, work):
 
 
 def cn_order(values_a, values_b):
-    """Compare sample ranks; ties in either profile are neutral, not reversals."""
     common = sorted(values_a.keys() & values_b.keys())
     pairs = [(values_a[i], values_b[i]) for i in common]
     if not pairs:
@@ -100,9 +97,10 @@ class Pair:
     cn_samples: int = 0
     cn_order_reversals: int = 0
     cn_order_concordant: int = 0
+    require_cn_order: bool = True
 
     def exclusion(self):
-        if not self.cn_consistent:
+        if self.require_cn_order and not self.cn_consistent:
             return "cn_order_mismatch"
         if self.overlaps < self.shared:
             return "not_unanimous"
@@ -111,7 +109,7 @@ class Pair:
         return None
 
 
-def resolve(samples, min_fraction=0.5):
+def resolve(samples, min_fraction=0.5, require_cn_order=True):
     if not 0 <= min_fraction <= 1:
         raise ValueError("Overlap fraction must be between 0 and 1")
     valid = defaultdict(int)
@@ -121,7 +119,6 @@ def resolve(samples, min_fraction=0.5):
     cn_profiles = defaultdict(dict)
     for i, sample in enumerate(samples):
         name, hits, called, negatives = sample[:4]
-        # Four-field callers predate CN-profile comparisons.
         counts = sample[4] if len(sample) == 5 else {**dict.fromkeys(called, 1), **dict.fromkeys(negatives, 0)}
         for uid, value in counts.items():
             if not math.isfinite(float(value)) or float(value) < 0:
@@ -134,7 +131,7 @@ def resolve(samples, min_fraction=0.5):
         for u, (_, start, end) in hits.items():
             lengths[u].append(end - start)
         for pair, bp in overlapping(hits):
-            entry = pairs.setdefault(pair, Pair(name, bp))
+            entry = pairs.setdefault(pair, Pair(name, bp, require_cn_order=require_cn_order))
             entry.overlaps += 1
             shorter = min(hits[u][2] - hits[u][1] for u in pair)
             if bp > min_fraction * shorter:
@@ -147,7 +144,6 @@ def resolve(samples, min_fraction=0.5):
         entry.shared = (valid[a] & valid[b]).bit_count()
         entry.discordant = ((valid[a] & absent[b]) | (valid[b] & absent[a])).bit_count()
         entry.cn_consistent, entry.cn_samples, entry.cn_order_reversals, entry.cn_order_concordant = cn_order(cn_profiles[a], cn_profiles[b])
-        # Require spatial overlap and consistent sample ranks, not a CN>=2 presence cutoff.
         if entry.shared and not entry.exclusion():
             conflicts[a].add(b)
             conflicts[b].add(a)
@@ -208,14 +204,16 @@ def export(raw, out, kind, removed, spans, pairs):
 
 if __name__ == "__main__":
     csv.field_size_limit(sys.maxsize)
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Select longer TRs across all discovery classes after quality filtering.')
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--overlap-fraction", type=float, default=0.5)
+    parser.add_argument("--ignore-cn-order", action="store_true")
     parser.add_argument("--skip", action="store_true")
     args = parser.parse_args()
     work = args.work
     raw = work / "before_dedup"
-    result = resolve([] if args.skip else collect(raw, work), args.overlap_fraction)
+    result = resolve([] if args.skip else collect(raw, work), args.overlap_fraction,
+                     require_cn_order=not args.ignore_cn_order)
     for kind in KINDS:
         export(raw, args.output, kind, *result)

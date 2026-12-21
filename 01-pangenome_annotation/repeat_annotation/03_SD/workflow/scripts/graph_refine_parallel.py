@@ -1,4 +1,3 @@
-"""Reconstruct graph windows for either legacy similarity refinement round."""
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -54,7 +53,6 @@ def reconstruct_file(path):
 
             node_index = {node: idx for idx, node in enumerate(nodes)}
             orientations = re.findall(r"[<>]", walk)
-            # Overlapping windows reuse the decoded nodes on this walk.
             bases = {}
             windows_out = {}
             for window, (first, last) in anchors.items():
@@ -91,7 +89,7 @@ def reconstruct_file(path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Reconstruct graph windows for either legacy similarity refinement round.')
     parser.add_argument("--preproc", type=Path, required=True)
     parser.add_argument("--chrom", required=True)
     parser.add_argument("--round", type=int, choices=(1, 2), required=True)

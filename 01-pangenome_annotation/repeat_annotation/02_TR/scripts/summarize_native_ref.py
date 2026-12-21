@@ -1,4 +1,3 @@
-"""Generate a REF.CN table from native REF shards, per chromosome."""
 import argparse
 import csv
 import math
@@ -6,7 +5,7 @@ from pathlib import Path
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description='Generate a REF.CN table from native REF shards, per chromosome.')
     for name in ("calls", "panel", "output"):
         p.add_argument("--" + name, type=Path, required=True)
     p.add_argument("--chromosomes", nargs="+", required=True)
@@ -38,7 +37,6 @@ def main():
                         if not math.isfinite(cn) or cn < 0:
                             continue
                         if not row.get("3"):
-                            # Historical three-column summaries have no coordinates.
                             unplaced.setdefault(locus, {}).setdefault(name, set()).add(cn)
                             calls.setdefault(locus,{})
                             continue

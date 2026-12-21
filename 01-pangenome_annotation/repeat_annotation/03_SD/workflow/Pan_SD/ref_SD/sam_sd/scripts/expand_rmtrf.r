@@ -1,16 +1,13 @@
 library(dplyr)
 library(data.table)
 args <- commandArgs(trailingOnly = TRUE)
-
-
 if (file.exists(args[1]) && file.size(args[1]) == 0) {
   writeLines(character(), args[3])
   quit(save = "no", status = 0)
 }
-
-df<-fread(args[1],header=FALSE) #"groupin"
+df<-fread(args[1],header=FALSE)
 df <- df %>% filter_all(all_vars(. != ""))
-fai<-fread(args[2],header=FALSE) #"HG00438_Pat.fa.fai"
+fai<-fread(args[2],header=FALSE)
 inte=args[4]
 fai<-fai[,c(1,2)]
 result <- df %>%
@@ -36,4 +33,4 @@ if (anyNA(end$V2)) {
   stop(paste("Contigs missing from FASTA index:", paste(unique(end$V4[is.na(end$V2)]), collapse = ", ")))
 }
 end$newe <- pmin(end$newe, end$V2)
-fwrite(end[,c(1,2,3)],args[3],sep="\t",col.names=FALSE) ##"rm_in"
+fwrite(end[,c(1,2,3)],args[3],sep="\t",col.names=FALSE)

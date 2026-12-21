@@ -10,9 +10,12 @@ te_parameters:
     min_length_ratio: 0.8
     nonref_min_overlap_bp: 5
     nonref_min_coverage: 0.10
+    overlap_flag_min_fraction: 0.0
   gene_path_parallel:
     chrom_parallel: 1
     sample_parallel: 16
   nonref:
     refine_policy: require_pair_full
     feature_threads: 2
+
+keep_core_intermediates: false

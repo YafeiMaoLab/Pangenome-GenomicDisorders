@@ -1,4 +1,3 @@
-"""Single-pass genotype classification and parallel per-sample BED operations."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from itertools import islice
@@ -59,7 +58,7 @@ rm -- "$1.ref_covered"
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Single-pass genotype classification and parallel per-sample BED operations.')
     parser.add_argument("mode", choices=("variants", "coverage"))
     parser.add_argument("--windows", required=True)
     parser.add_argument("--vcf")

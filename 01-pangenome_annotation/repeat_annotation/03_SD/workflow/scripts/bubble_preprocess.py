@@ -1,4 +1,3 @@
-"""Convert phased BUBBLE VCF and reference windows to the legacy SD layout."""
 from contextlib import ExitStack
 import gzip
 from pathlib import Path

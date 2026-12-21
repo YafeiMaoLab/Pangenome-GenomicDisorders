@@ -1,4 +1,3 @@
-"""I/O adapters around the original graph-walk preprocessing algorithms."""
 import argparse
 from collections import OrderedDict
 import csv
@@ -89,7 +88,7 @@ def split_reference(cfg,chrom,output):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('stage',choices=['extract','reference-csv','regions','split-reference']);p.add_argument('--config',required=True);p.add_argument('--sample');p.add_argument('--chrom');p.add_argument('--output');a=p.parse_args()
+    p=argparse.ArgumentParser(description='I/O adapters around the original graph-walk preprocessing algorithms.');p.add_argument('stage',choices=['extract','reference-csv','regions','split-reference']);p.add_argument('--config',required=True);p.add_argument('--sample');p.add_argument('--chrom');p.add_argument('--output');a=p.parse_args()
     cfg=json.loads(Path(a.config).read_text())
     if a.stage=='extract':extract(cfg)
     elif a.stage=='reference-csv':reference_csv(cfg)

@@ -1,4 +1,3 @@
-"""Generate reference windows using the original bedtools and start+1 convention."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -49,7 +48,7 @@ def generate_windows(lengths, output, size=1000, step=500, chromosomes=None,
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Generate reference windows.')
     parser.add_argument("--lengths", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--window-size", type=int, default=1000)

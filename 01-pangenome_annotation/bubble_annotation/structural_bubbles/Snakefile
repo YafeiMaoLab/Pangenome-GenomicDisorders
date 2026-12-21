@@ -1,4 +1,4 @@
-"""Portable BUB pipeline: prepared inputs -> main/refine -> indices -> complex."""
+"""Portable BUB pipeline: shared preprocessing outputs -> main/refine -> indices -> complex."""
 import sys
 from pathlib import Path
 from snakemake.exceptions import WorkflowError
@@ -6,30 +6,40 @@ from snakemake.exceptions import WorkflowError
 PACKAGE = Path(workflow.basedir).resolve()
 SCRIPTS = PACKAGE / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-from configuration import load_config, input_files, staged_files, prepare, link, source_files, write_raw_spec
+from configuration import load_config, input_files, staged_files, prepare, link
 
 if not workflow.configfiles:
     raise WorkflowError("Supply --configfile config.yaml (see bub.config.yaml).")
+sys.path.insert(0, str(Path(workflow.basedir).resolve().parents[1]))
+from annotation_outputs import AnnotationOutputs
+RESULTS = AnnotationOutputs(config, "bubble", Path(workflow.configfiles[-1]).resolve().parent, "output_dir")
 try:
-    CFG = load_config(config, Path(workflow.configfiles[-1]).resolve().parent, PACKAGE)
+    CFG = load_config(RESULTS.config, Path(workflow.configfiles[-1]).resolve().parent, PACKAGE)
 except (ValueError, OSError) as error:
     raise WorkflowError(str(error))
 
 include: "rules/common.smk"
 
+RESULTS.add("indices/indices.tsv")
+RESULTS.add("indices/" + CFG["dataset"] + ".complex")
+for branch in BRANCHES:
+    for chrom in CHROMS:
+        for filename in ("summ.txt", "regions.tsv"):
+            RESULTS.add(f"blocks/{branch}/{chrom}/{filename}", core=True)
+
 rule all:
     default_target: True
-    input:
-        OUT + "/indices/" + CFG["dataset"] + ".complex",
-        OUT + "/indices/indices.tsv"
+    input: list(RESULTS.files)
 
-if CFG["input_mode"] == "raw":
-    include: "rules/preprocessing.smk"
-if CFG.get("shared_preprocess_config"):
-    include: "rules/shared_preprocessing.smk"
 include: "rules/inputs.smk"
 include: "rules/main_paths.smk"
 include: "rules/main_downstream.smk"
 if CFG["refine"]["enabled"]:
     include: "rules/refine.smk"
 include: "rules/blocks_indices.smk"
+
+onstart:
+    RESULTS.start()
+
+EXPORT_INPUTS = list(rules.merge_main_refine.output) + expand(OUT+"/blocks/{branch}/{chr}/{name}", branch=BRANCHES, chr=CHROMS, name=["summ.txt", "regions.tsv"])
+include: "../../publish_annotation.smk"

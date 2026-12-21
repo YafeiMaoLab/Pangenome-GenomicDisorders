@@ -1,4 +1,3 @@
-"""Append recounted TR intervals and reference placements to retained CN matrices."""
 import argparse
 import csv
 import gzip
@@ -21,7 +20,6 @@ def region(hit):
 
 
 def reference_coordinates(value):
-    """Expose all reference placements without spanning gaps or dropping ties."""
     fields = ("ref_chrom", "ref_start", "ref_end")
     if value == ".":
         return dict.fromkeys(fields, ".")
@@ -147,7 +145,6 @@ def build(args):
         if fields != header or rows.keys() & loci.keys():
             raise ValueError(f"Inconsistent header or duplicate TR ID in {kind}")
         rows.update(loci)
-    # Keep a single reference-region field; seed/provenance columns stay in work/.
     index = header.index("source_end") + 1
     samples = header[index:]
     if set(samples) != {p["sample"] for p in panel}:
@@ -159,7 +156,7 @@ def build(args):
     output_fields = metadata + [field for field in FIELDS
                                 if field not in {"ref_region", "TR_sample", "TR_region"}] + samples
     for row in rows.values():
-        reference_coordinates(row["ref_region"])  # Validate all reference segments.
+        reference_coordinates(row["ref_region"])
         for field in omitted:
             row.pop(field, None)
     order = sorted(rows, key=lambda u: reference_key(rows[u]))
@@ -173,7 +170,6 @@ def build(args):
 
 
 def unified_ids(output, work, fields, rows):
-    """Export one public ID namespace and retain original IDs in work/."""
     original_ids = [row["TR_id"] for row in rows]
     if len(set(original_ids)) != len(original_ids):
         raise ValueError("Duplicate original TR IDs")
@@ -256,7 +252,6 @@ def sample_record(row, sample, call, contigs):
 
 
 def overlap_groups(beds, sample, min_fraction=0.5):
-    """Connected components exceeding the configured shorter-interval fraction."""
     if not 0 <= min_fraction <= 1:
         raise ValueError("Overlap fraction must be between 0 and 1")
     ordered = sorted(beds)
@@ -297,7 +292,6 @@ def overlap_groups(beds, sample, min_fraction=0.5):
 
 
 def merge_overlap_groups(groups):
-    """Group TR IDs connected by overlap in any sample, including transitive links."""
     parent = {uid: uid for uid in groups}
     def find(uid):
         while parent[uid] != uid:
@@ -321,7 +315,6 @@ def merge_overlap_groups(groups):
 
 
 def relabel_overlap_outputs(output, work, groups):
-    """Keep sample-local overlap flags while using the unified TR-ID group IDs."""
     merged = merge_overlap_groups(groups)
     path = work / "all_TR.anchors.tsv.gz"
     with gzip.open(path, "rt") as stream:
@@ -408,7 +401,7 @@ def export_samples(output, work, rows, order, panel, aliases, overlap_fraction=0
 
 if __name__ == "__main__":
     csv.field_size_limit(sys.maxsize)
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Append recounted TR intervals and reference placements to retained CN matrices.')
     for option in ("output", "work", "panel", "graph", "te-scripts"):
         parser.add_argument("--" + option, type=Path, required=True)
     parser.add_argument("--overlap-fraction", type=float, default=0.5)

@@ -1,4 +1,3 @@
-##从这里开始
 import pandas as pd
 import networkx as nx
 import re
@@ -24,8 +23,6 @@ import pandas as pd
 samdf = pd.read_csv(samlis,sep="\t",header=None)
 samname=list(samdf[samdf[1]!="reference"][0])
 
-# with open('/share/home/zhanglab/user/maoyafei/project/panVNTR/data/CHM13-APGp1-HPRCp1-HGSVCp3_MC.S.json', 'rt', encoding='utf-8') as gz_file:
-# 	fasta_dict = json.load(gz_file)
 
 with open(base_dir+"/00_preproc/reg.json", 'rt', encoding='utf-8') as gz_file:
 	fasta_dict = json.load(gz_file)
@@ -35,7 +32,6 @@ with open(base_dir+"/00_preproc/reg.json", 'rt', encoding='utf-8') as gz_file:
 df_pair=pd.read_csv("df.pair", sep="\t",header=None)
 	
 
-###去掉自身冗余的的pair
 filtal=[]
 mapping = {}
 for sam in samname:
@@ -66,11 +62,12 @@ df_pair[0] = df_pair[1].map(mapping).fillna(df_pair[0])
 df_pair[0] = df_pair[0].map(mapping).fillna(df_pair[0])
 
 result = pd.concat(filtal, ignore_index=True)
-###去掉之间冗余的pair
 import random
+rng = random.Random(42)
+samples = sorted(set(result[0]))
 aldic={}
 alldict10={}
-for sam in list(set(result[0])):
+for sam in samples:
 	print(sam)
 	samdic={}
 	samdic10={}
@@ -79,7 +76,7 @@ for sam in list(set(result[0])):
 		letters_to_find =[part for part in re.split(r'[<>]', row[4]) if part]
 		samdic[index]=letters_to_find
 		if len(letters_to_find) >= 30:
-			samdic10[index]=set(random.sample(letters_to_find, 30))
+			samdic10[index]=set(rng.sample(letters_to_find, 30))
 		else:
 			samdic10[index]=set(letters_to_find)
 	aldic[sam]=samdic
@@ -87,7 +84,7 @@ for sam in list(set(result[0])):
 
 
 from itertools import combinations
-alcompos=list(combinations(list(set(result[0])), 2)) ###所有的样本的组合
+alcompos=list(combinations(samples, 2))
 i=1
 for comp in alcompos:
 	i=i+1
@@ -99,15 +96,14 @@ for comp in alcompos:
 	keys_to_delete=[]
 	for key, value in A.items():
 		intersam=[sample for sample, path in B.items() if len(set(value) & set(path))]
-		# print(intersam)
 		if intersam:
 			for internx in intersam:
 				nowcho=set(aldic[sam1][key])
 				nextcho=set(aldic[sam2][internx])
 				inter=nowcho & nextcho
-				nowchofa=list(map(fasta_dict.get, nowcho))  #end.isnull().values.any()
-				nextchofa=list(map(fasta_dict.get, nextcho))  #end.isnull().values.any()
-				interfa=list(map(fasta_dict.get, inter))  #end.isnull().values.any()
+				nowchofa=list(map(fasta_dict.get, nowcho))
+				nextchofa=list(map(fasta_dict.get, nextcho))
+				interfa=list(map(fasta_dict.get, inter))
 				lena=sum([len(sublist) for sublist in nowchofa])
 				lenb=sum([len(sublist) for sublist in nextchofa])
 				leninter=sum([len(sublist) for sublist in interfa])
@@ -127,11 +123,10 @@ for comp in alcompos:
 
 
 saveal=[]
-for sam in list(set(result[0])):
+for sam in samples:
 	saveal.extend(aldic[sam])
 
 resultal=result.loc[saveal]
-#resultal=resultal.iloc[:,1:5]
 resultal.to_csv("allpair.sort.END", sep="\t", index=False, header=False)
 df_pair.to_csv("df.pair.END", sep="\t", index=False, header=False)
 

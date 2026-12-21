@@ -21,7 +21,6 @@ import sys
 import msgpack
 import warnings
 
-# 忽略所有警告
 warnings.filterwarnings('ignore')
 
 parser = argparse.ArgumentParser(description='Pan-VNTR')
@@ -31,49 +30,31 @@ args = parser.parse_args()
 
 
 
-# trfpath=args.vntr
 
 CHRn=args.CHR
 allWfold=args.w
-# CHRn="chr1"
-T2Tchmpos=allWfold+"spli_reg/"+CHRn+".posCHM.txt"   #"/home/jmhan/project/HPRC_v2/run_decom/run/01_preproc/spli_reg/chr17.posCHM.txt"
-dbfile= allWfold+"seg_db"  #"/home/jmhan/project/HPRC_v2/run_decom/run/01_preproc/seg_db"
+T2Tchmpos=allWfold+"spli_reg/"+CHRn+".posCHM.txt"
+dbfile= allWfold+"seg_db"
 
-#T2Tchmpos="/home/jmhan/project/APG/github_final/01_1p36/DATA/graph/reg.posCHM.txt"
 
 T2Tpos = pd.read_csv(T2Tchmpos,sep="\t",header=None)
-# T2Tcen = pd.read_csv("/share/home/zhanglab/user/maoyafei/data/chm13v2.0.refine.sat.bed",sep="\t",header=None)
-# T2Tcen.columns=['chr','ref_start','ref_end']
-# cenlines=int(list(T2Tcen[T2Tcen['chr']==CHRn]['ref_start'])[0])
-# cenlinee=int(list(T2Tcen[T2Tcen['chr']==CHRn]['ref_end'])[0])
 T2Tpos.columns=["CHR","start_position","end_position","node","orient"]
 T2Tpos['node'] = T2Tpos['node'].astype(str)
-node_to_start_dict = T2Tpos.set_index('node')['start_position'].to_dict() ##存放了T2T的node对应的位置信息
-pos_to_start_dict = T2Tpos.set_index('start_position')['node'].to_dict() ##存放了T2T的node对应的位置信息
+node_to_start_dict = T2Tpos.set_index('node')['start_position'].to_dict()
+pos_to_start_dict = T2Tpos.set_index('start_position')['node'].to_dict()
 allnode=T2Tpos['node']
 allnodeset=set(allnode)
-######### allnodeset=set([str(node) for node in allnodeset])
-
-
-############下面这个是HPRC的结果
-### 下面的处理路径都在/home/jmhan/pangenome/WGSfea/SDsim/chr1/
-### less -S chr1.vcf  |cut -f 1-4,8 |less -S |sed 's/AT=/\t/g'|sed 's/;NS/\t/g' |less -S |cut -f 1-4,6 |less -S |grep -v "^#" |less -S >chr1.simply
-### less -S chr1.simply  |awk 'OFS="\t"{print $1,$2,$2+length($4)-1,$0}' |less -S >chr1.simply.bed
-### bedtools intersect -a chr1.simply.bed -b /home/jmhan/breakpoints/trf/test/vntrpri.bed -wa|less -S >chr1.vntr.vcfcor
-### less -S /home/jmhan/pangenome/WGSfea/allW/CHM13.Wallposend.tsv |awk '$1=="chr1"' >CHM13.chr1.Wallposend.tsv
 
 
 
-# with open(args.json, 'rt', encoding='utf-8') as gz_file:  ##'/home/jmhan/project/APG/github_final/01_1p36/DATA/graph/reg.json'
-#     fasta_dict = json.load(gz_file)
+
+
 
 
 import lmdb
-env = lmdb.open(dbfile, map_size=20 * 1024 * 1024 * 1024,create=False,readonly=True, lock=False,max_readers=1000)  # 
+env = lmdb.open(dbfile, map_size=20 * 1024 * 1024 * 1024,create=False,readonly=True, lock=False,max_readers=1000)
 
 
-# vntrnode = pd.read_csv("vntrinter.node",sep="\t",header=None)
-# vntrnodelist=list(vntrnode[0])
 
 dic = pd.read_csv(allWfold+"/cor_name.bed",sep="\t",header=None)
 
@@ -83,13 +64,11 @@ dic['path'] = dic.apply(lambda row: f"{directory_path}{row[0]}/{row[1]}_{CHRn}.W
 
 Wfile_list =list(dic['path'])
 
-###上面这个有点大了，分成五个list运行吧
 def split_list(lst, n):
     k, m = divmod(len(lst), n)
     return [lst[i * k + min(i, m):(i + 1) * k + min(i + 1, m)] for i in range(n)]
 
 
-##test一下
 
 
 
@@ -109,12 +88,12 @@ def df_fa(daf):
 
 
 
-def find_pos(node, sampleW): ##这里的sampleW是一个样本的所有染色体组成的字典
+def find_pos(node, sampleW):
     samwhich = []
     pathnow = []
     for path, samname in sampleW.items():
         nodelis=path.replace('<', ' ').replace('>', ' ').split()
-        if node in nodelis:  # 修改为使用 `in` 检查
+        if node in nodelis:
             pathnow.append(path)
             samwhich.append(samname)
             return pathnow, samwhich
@@ -134,27 +113,16 @@ def find_specipos(node,pa):
 
 
 
-def find_chr_pa(allnodeset, sampleW): ##这里的sampleW是一个样本的所有染色体组成的字典
+def find_chr_pa(allnodeset, sampleW):
     samchr=[]
     for path, samname in sampleW.items():
         nodelis=path.replace('<', ' ').replace('>', ' ').split()
-        if len(allnodeset & set(nodelis))!=0:  # 修改为使用 `in` 检查
+        if len(allnodeset & set(nodelis))!=0:
             samchr.append(samname)
     return samchr
 
 
 
-# def test_intersect(lis):
-# 	new_lis=list(range(lis[0][0],lis[0][1]+1))
-# 	new_tup=[(lis[0])]
-# 	for li in range(1,len(lis)):
-# 		ne=list(range(lis[li][0],lis[li][1]+1))
-# 		if len(set(ne)&set(new_lis))/len(set(ne))>=0.7:
-# 			continue
-# 		else:
-# 			new_lis.extend(ne)
-# 			new_tup.append((lis[li]))
-# 	return new_tup
 	
 
 
@@ -176,11 +144,10 @@ def process_file2(file):
     print(file)
     with open(file, 'r') as f:
         lines = f.readlines()
-    local_dict = defaultdict(list)  # 使用局部字典减少锁竞争
+    local_dict = defaultdict(list)
     for line in lines:
         line_list = line.strip().split('\t')
         samname=line_list[1]+"@"+line_list[2]+"@"+line_list[3]+"@"+line_list[4]+"@"+line_list[5]
-        # if samname in chrpathsam:
         nodelist = (line_list[6]).replace('<', ' ').replace('>', ' ').split()
         local_dict[samname] = nodelist
     return local_dict
@@ -189,11 +156,10 @@ def process_file3(file):
     print(file)
     with open(file, 'r') as f:
         lines = f.readlines()
-    local_dict = defaultdict(list)  # 使用局部字典减少锁竞争
+    local_dict = defaultdict(list)
     for line in lines:
         line_list = line.strip().split('\t')
         samname=line_list[1]+"@"+line_list[2]+"@"+line_list[3]+"@"+line_list[4]+"@"+line_list[5]
-        # if samname in chrpathsam:
         local_dict[samname] = line_list[6]
     return local_dict
 
@@ -214,7 +180,7 @@ def process_file4(target_value,lines):
         end=int(split_line[2])
         name=CHR+"_"+str(start)+"_"+str(end)
         startsam=np.searchsorted(sorted_values, start)
-        if startsam==0 or startsam==len(sorted_values): ##所以相当于是忽略了边界因素？还没想清楚
+        if startsam==0 or startsam==len(sorted_values):
             continue
         endsam=np.searchsorted(sorted_values, end)
         if endsam==0 or endsam==len(sorted_values):
@@ -229,14 +195,14 @@ def process_file4(target_value,lines):
 
 def process_sample(sampledic):
     result = find_chr_panew(allnodeset, sampledic)
-    print(result)  # 确保缩进正确
+    print(result)
     return result
 
-def find_chr_panew(allnodeset, sampleW): ##这里的sampleW是一个样本的所有染色体组成的字典
+def find_chr_panew(allnodeset, sampleW):
     samchr=[]
     for path, samname in sampleW.items():
         nodelis=path.replace('<', ' ').replace('>', ' ').split()
-        if not set(nodelis).isdisjoint(allnodeset):  # 修改为使用 `in` 检查
+        if not set(nodelis).isdisjoint(allnodeset):
             samchr.append(samname)
     return samchr
 
@@ -245,7 +211,7 @@ def df2hapdf(df_combined,df_mark_zerodf):
 	df_filtered = df_combined[df_combined['mark'] != 0]
 	concatenated_values = (
 		df_filtered.groupby('mark')['newfa']
-		.apply(lambda x: ''.join(x.dropna()))  # Concatenate non-null 'newfa' values
+		.apply(lambda x: ''.join(x.dropna()))
 	).reset_index()
 	df_combined = df_combined.merge(concatenated_values, on='mark', how='left', suffixes=('', '_concat'))
 	df_combined['intefa'] = df_combined['newfa_concat']
@@ -254,7 +220,7 @@ def df2hapdf(df_combined,df_mark_zerodf):
 	df_filtered = df_combinedclus[df_combinedclus['mark'] == 0]
 	concatenated_values = (
 		df_filtered.groupby('cluster')['newfa']
-		.apply(lambda x: ''.join(x.dropna()))  # Concatenate non-null 'newfa' values
+		.apply(lambda x: ''.join(x.dropna()))
 	).reset_index()
 	df_combinedclus = df_combinedclus.merge(concatenated_values, on='cluster', how='left', suffixes=('', '_concat'))
 	return df_combinedclus
@@ -262,7 +228,7 @@ def df2hapdf(df_combined,df_mark_zerodf):
 
 def makefasta(input_file,allseq):
 	with open(input_file, 'w') as f:
-		f.write('>sequence\n')  # 描述行
+		f.write('>sequence\n')
 		f.write(allseq+ '\n')
 	trf_command = f'trf {input_file}  2 7 7 80 10 50 500 -h -l 20 -ngs'
 	result = subprocess.run(['bash', '-c', trf_command], check=True, text=True, capture_output=True)
@@ -299,7 +265,6 @@ def findt2tloc(seq, T2T, T2Trev, t2ts):
         return None
     
     
-##for subsam in aldicmultipath.keys():
 def process_seq(subsam):
 	print(subsam)
 	result_dict = {}
@@ -314,7 +279,6 @@ def process_seq(subsam):
 	numbers = re.findall(r'\d+', aldicmultipath[subsam])
 	with env.begin() as txn:
 		end = pd.DataFrame({'fa': [msgpack.unpackb(txn.get(key.encode('utf-8'))) for key in numbers] }, index=numbers)
-	#end = pd.DataFrame({'fa': list(map(fasta_dict.get, numbers))}, index=numbers)
 	end['fa'] = end['fa'].fillna('NA')
 	end['ori']=symbols
 	end['base_count'] = end['fa'].apply(lambda x: len(x))
@@ -330,7 +294,6 @@ def process_seq(subsam):
 		A=node_to_index[anchor[0]]
 		B=node_to_index[anchor[1]]
 		subdf=end.iloc[min(A,B):(max(A,B)+1),]
-		# print(subdf)
 		new_refs=subdf['ref_s'].min(skipna=True)
 		new_refe=subdf['ref_e'].max(skipna=True)
 		if new_refe-new_refs>100000:
@@ -341,26 +304,24 @@ def process_seq(subsam):
 		)
 		non_nan_rows = subdf[subdf['ref_s'].notna()]
 		seq="".join(subdf['nfa'])
-		simi_ref=sum(non_nan_rows['base_count']) ##ref与sam一致的长度
-		reflen=new_refe-new_refs+1 ##ref的总长度
-		quelen=sum(subdf['base_count']) ##que的总长度
-		var1=reflen-simi_ref ##ref有variants的长度
-		var2=quelen-simi_ref ##que有variants的长度
+		simi_ref=sum(non_nan_rows['base_count'])
+		reflen=new_refe-new_refs+1
+		quelen=sum(subdf['base_count'])
+		var1=reflen-simi_ref
+		var2=quelen-simi_ref
 		subsamsim[pos]=[new_refs,new_refe,var1,var2,quelen,seq]
 	return (subsamsim,subsam)
 
 		
 
 
-#for subsam in aldicmultipath.keys():
 def process_seq_inter(subsam):
 	print(subsam)
 	symbols = re.findall(r'[<>]',aldicmultipath[subsam])
 	numbers = re.findall(r'\d+', aldicmultipath[subsam])
-	env = lmdb.open(dbfile, map_size=20 * 1024 * 1024 * 1024,create=False,readonly=True, lock=False,max_readers=1000)  # 
+	env = lmdb.open(dbfile, map_size=20 * 1024 * 1024 * 1024,create=False,readonly=True, lock=False,max_readers=1000)
 	with env.begin() as txn:
 		end = pd.DataFrame({'fa': [msgpack.unpackb(txn.get(key.encode('utf-8'))) for key in numbers] }, index=numbers)
-	#end = pd.DataFrame({'fa': list(map(fasta_dict.get, numbers))}, index=numbers)
 	end['fa'] = end['fa'].fillna('NA')
 	end['ori']=symbols
 	end['base_count'] = end['fa'].apply(lambda x: len(x))
@@ -390,7 +351,7 @@ def process_seq_inter(subsam):
 
 split_lists = split_list(Wfile_list, 20)
 allCON = defaultdict(dict) 
-for sams in range(len(split_lists)): # for samlis in split_lists:
+for sams in range(len(split_lists)):
 	samplesim={}
 	samlisid=sams
 	allPA=[]
@@ -403,7 +364,7 @@ for sams in range(len(split_lists)): # for samlis in split_lists:
 		for future in concurrent.futures.as_completed(futures):
 			result = future.result()
 			for key, value in result.items():
-				aldicmulti[key] = value  # 合并结果到主字典
+				aldicmulti[key] = value
 	
 	chrpathsam=aldicmulti.keys()
 	aldicmultipath=defaultdict(list)
@@ -412,10 +373,9 @@ for sams in range(len(split_lists)): # for samlis in split_lists:
 		for future in concurrent.futures.as_completed(futures):
 			result = future.result()
 			for key, value in result.items():
-				aldicmultipath[key] = value  # 合并结果到主字典
+				aldicmultipath[key] = value
 	with concurrent.futures.ProcessPoolExecutor(max_workers=int(os.environ.get("TE_ANCHOR_THREADS", "1"))) as executor:
 		futures = {executor.submit(process_seq_inter, file): file for file in aldicmultipath.keys()}
 		for future in concurrent.futures.as_completed(futures):
 			future.result() 
 
-# 	for subsam

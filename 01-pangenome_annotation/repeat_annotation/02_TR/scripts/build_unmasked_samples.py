@@ -1,4 +1,3 @@
-"""Generate empty sample masks when no mask JSON is supplied."""
 import argparse
 import csv
 import json
@@ -6,7 +5,7 @@ from pathlib import Path
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Generate empty sample masks when no mask JSON is supplied.')
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--mapping", type=Path)
     source.add_argument("--panel", type=Path)

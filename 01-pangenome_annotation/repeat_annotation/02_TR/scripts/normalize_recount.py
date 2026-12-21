@@ -1,4 +1,3 @@
-"""Convert native CN tables to the portable matrix input format."""
 import argparse
 import csv
 from pathlib import Path
@@ -16,7 +15,7 @@ def bounds(record, start, end, offset):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Convert native CN tables to the portable matrix input format.')
     parser.add_argument("tables", nargs="+", type=Path)
     parser.add_argument("--sample", required=True)
     parser.add_argument("--window-coordinates", choices=("bed", "closed1"), required=True)

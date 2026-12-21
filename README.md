@@ -14,7 +14,6 @@ Computational workflows for graph-based repeat annotation, bubble annotation, an
 | [Repeat annotation](./01-pangenome_annotation/repeat_annotation/) | Annotation of transposable elements (TEs), tandem repeats (TRs), and segmental duplications (SDs). |
 | [Bubble annotation](./01-pangenome_annotation/bubble_annotation/) | Identification and classification of simple and structurally complex bubbles. |
 | [Haplotype decomposition](./01-pangenome_annotation/haplotype_decomposition/) | Identification of homologous blocks and reconstruction of structural haplotypes. |
-| [Benchmarking](./01-pangenome_annotation/benchmarking/) | Evaluation of annotation accuracy, cross-graph concordance, and robustness to reference choice. |
 | [APOBEC3 analysis](./01-pangenome_annotation/APOBEC3_analysis/) | Structural haplotype analysis at the *APOBEC3* locus. |
 
 ## 2. Genomic Disorder Analyses

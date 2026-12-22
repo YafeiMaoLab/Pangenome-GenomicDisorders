@@ -53,7 +53,7 @@ SD_DB=/path/to/inputs/inter_seg_kmer.pkl
 ```
 
 <details>
-<summary>Run the same example with Singularity</summary>
+<summary><strong>Click here!</strong> Run the same example with Singularity</summary>
 
 ```bash
 WORKFLOW_DIR="$PWD"

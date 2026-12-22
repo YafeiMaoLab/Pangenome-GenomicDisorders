@@ -4,9 +4,9 @@ Prepare the graph once with [graph preparation](graph_preparation/README.md), th
 
 | Annotation | GraphAnno command | Main results |
 | --- | --- | --- |
-| [Transposable elements (TE)](repeat_annotation/01_TE/README.md) | `te` | Presence and absence calls, allele frequencies, TE coordinates and sample annotations |
-| [Segmental duplications (SD)](repeat_annotation/03_SD/README.md) | `sd` | SD pairs, sample calls, allele frequencies and reference positions |
-| [Tandem repeats (TR)](repeat_annotation/02_TR/README.md) | `tr` | Copy numbers across haplotypes, overlap groups and sample intervals |
+| [Transposable elements (TE)](repeat_annotation/01_TE/README.md) | `te` | Presence and absence calls, reference and nonreference calls, allele frequencies, TE coordinates and sample annotations |
+| [Segmental duplications (SD)](repeat_annotation/03_SD/README.md) | `sd` | SD pairs, reference and nonreference calls, sample calls, allele frequencies and reference positions |
+| [Tandem repeats (TR)](repeat_annotation/02_TR/README.md) | `tr` | Copy numbers across haplotypes, reference and nonreference calls, overlap groups and sample intervals |
 | [Structurally complex bubbles](bubble_annotation/structural_bubbles/README.md) | `bubble` | Window-level complexity indices and complex regions |
 | [Simple bubbles](bubble_annotation/simple_bubbles/README.md) | `simple` (separate run) | A merged VCF of sequence variants  |
 

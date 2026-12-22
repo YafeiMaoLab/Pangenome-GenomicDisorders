@@ -23,40 +23,15 @@ Run the commands below from `01_pangenome_annotation/`. Use the [graph preparati
 
 TE and SD require Dfam/FamDB for RepeatMasker. SD also requires `inter_seg_kmer.pkl`. Follow the [database setup instructions](graph_preparation/README.md#additional-databases-for-te-and-sd). 
 
-<details>
-<summary>Singularity setup</summary>
-
-```bash
-WORKFLOW_DIR=/path/to/01_pangenome_annotation
-DATA=/path/to/inputs
-RUN=/path/to/run
-FAMDB=/path/to/famdb
-
-mkdir -p "$RUN"
-singularity pull com_decom.sif docker://kkaab/com_decom:v1.0.5
-singularity shell --cleanenv \
-  --bind "$WORKFLOW_DIR:$WORKFLOW_DIR:ro" \
-  --bind "$DATA:$DATA:ro" \
-  --bind "$RUN:$RUN:rw" \
-  --bind "$FAMDB:/opt/conda/envs/com_decom/share/RepeatMasker/Libraries/famdb:ro" \
-  com_decom.sif
-```
-
-Inside the container, activate the environment and enter the mounted workflow directory.
-
-```bash
-source /opt/conda/etc/profile.d/conda.sh
-conda activate com_decom
-cd /path/to/01_pangenome_annotation
-```
-
-</details>
-
 ## 2. Run from raw inputs
 
 If graph preparation is already complete, skip to [reuse preprocessing](#3-reuse-preprocessing).
 
 By default, `GraphAnno run` executes `preprocess`, `te`, `sd`, `tr` and `bubble` in that order. This example uses the [example data](graph_preparation/examples/) with 20 haplotypes and CHM13. Set `RUN` to a writable directory and `SD_DB` to the downloaded database file.
+
+Choose one of the two commands below. Both use the same inputs and run the same stages.
+
+**Local environment**
 
 ```bash
 DATA="$PWD/graph_preparation/examples"
@@ -76,6 +51,42 @@ SD_DB=/path/to/inputs/inter_seg_kmer.pkl
   --sd-kmer-db "$SD_DB" \
   --cores 32
 ```
+
+<details>
+<summary>Run the same example with Singularity</summary>
+
+```bash
+WORKFLOW_DIR="$PWD"
+DATA="$WORKFLOW_DIR/graph_preparation/examples"
+RUN=/path/to/run
+RESOURCE_DIR=/path/to/resources
+SIF="$RESOURCE_DIR/com_decom_v1.0.5.sif"
+SD_DB="$RESOURCE_DIR/inter_seg_kmer.pkl"
+FAMDB=/path/to/famdb
+
+mkdir -p "$RUN"
+singularity exec --cleanenv \
+  --bind "$WORKFLOW_DIR:$WORKFLOW_DIR:ro" \
+  --bind "$RUN:$RUN:rw" \
+  --bind "$RESOURCE_DIR:$RESOURCE_DIR:ro" \
+  --bind "$FAMDB:/opt/conda/envs/com_decom/share/RepeatMasker/Libraries/famdb:ro" \
+  --pwd "$WORKFLOW_DIR" \
+  "$SIF" \
+  ./GraphAnno run \
+  --outdir "$RUN" \
+  --dataset HPRC2_chr7_chr10_haplotypes20 \
+  --gfa "$DATA/data/graph.gfa.gz" \
+  --vcf "$DATA/data/variants.vcf.gz" \
+  --samples "$DATA/samples.tsv" \
+  --chromosomes "$DATA/chromosomes.tsv" \
+  --assembly-fasta-dir "$DATA/data/fasta" \
+  --reference-repeatmasker "$DATA/data/annotations/REF.repeatmasker.out.bed.gz" \
+  --reference-trf "$DATA/data/annotations/CHM13.trf.ALL.bed.gz" \
+  --sd-kmer-db "$SD_DB" \
+  --cores 32
+```
+
+</details>
 
 - To run preprocessing alone, replace `./GraphAnno run` with `./GraphAnno preprocess`. Include the inputs needed by later annotations.
 - To prepare the graph and run a subset, add `--steps preprocess te tr`, for example. Stages run in workflow order.

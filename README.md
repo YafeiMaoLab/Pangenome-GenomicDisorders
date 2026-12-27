@@ -63,7 +63,11 @@ We developed a [genome browser track hub](https://synplotter.sjtu.edu.cn/complex
 
 ## Citation
 
-Coming soon!
+If you use the code or resources provided in this repository, please cite our preprint:
+
+Fu, L., Han, J., Yang, X. *et al.* Human pangenomes resolve the evolution and mutational diversity of genomic disorder loci.
+*medRxiv* (2026).
+https://doi.org/10.64898/2026.12.22.26371297
 
 ## Contact
 
